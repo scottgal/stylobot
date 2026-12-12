@@ -3,7 +3,7 @@
 # dashboard of traffic it detects on the same port. Reverse-proxy your real traffic
 # through it, or hit it directly for a self-monitoring instance.
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 COPY ["Stylobot.Ui/Stylobot.Ui.csproj", "Stylobot.Ui/"]
@@ -23,7 +23,7 @@ COPY . .
 WORKDIR "/src/Stylobot.Ui"
 RUN dotnet publish "Stylobot.Ui.csproj" -c Release -o /app/publish /p:UseAppHost=false /p:CopyOutputSymbolsToPublishDirectory=false /p:GeneratePackageOnBuild=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*

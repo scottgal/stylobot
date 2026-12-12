@@ -26,11 +26,12 @@ public sealed class SiteControllerSummaryStashTests
     private static readonly DefaultDashboardPageManifestSource ManifestSource = new();
 
     private static SiteController NewController(
-        Mock<IDashboardContentCache> cacheMock, Mock<IDashboardEventStore>? storeMock = null)
+        Mock<IDashboardContentCache> cacheMock, Mock<IDashboardEventStore>? storeMock = null,
+        bool enablePushUpdates = false)
     {
         var controller = new SiteController(
             Options.Create(new DashboardLayoutOptions { V2Enabled = true, DefaultTimeWindowMinutes = 1440 }),
-            Options.Create(new StyloBotDashboardOptions()),
+            Options.Create(new StyloBotDashboardOptions { EnablePushUpdates = enablePushUpdates }),
             storeMock?.Object ?? new Mock<IDashboardEventStore>().Object,
             cacheMock.Object,
             ManifestSource)
@@ -142,13 +143,12 @@ public sealed class SiteControllerSummaryStashTests
         Assert.Equal("/Views/StyloBot/Dashboard/Site/Index.cshtml", partial.ViewName);
     }
 
-    [Fact]
-    public async Task Index_waits_for_the_first_paint_stash_on_a_pinned_window()
+    [Theory]
+    [InlineData("24h", false)]
+    [InlineData("24h", true)]
+    [InlineData("12h", true)]
+    public async Task Index_waits_for_the_pinned_cache_only_with_push_updates_enabled(string window, bool enablePushUpdates)
     {
-        // The first-load 0 race (operator directive 2026-08-12): a first load after a
-        // deploy races the materializer — the envelope reads Warming, and without the
-        // wait the page falls through to the self-fetch and paints zeros. The controller
-        // must hold the paint and re-read until the stash lands.
         var page = CompleteSitePage();
         var cacheMock = new Mock<IDashboardContentCache>();
         cacheMock
@@ -156,41 +156,15 @@ public sealed class SiteControllerSummaryStashTests
                 It.IsAny<DashboardPageManifest>(), It.IsAny<DashboardPageWindow>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(DashboardPageResult.Warming)
             .ReturnsAsync(page);
-        var controller = NewController(cacheMock);
+        var controller = NewController(cacheMock, enablePushUpdates: enablePushUpdates);
 
-        var result = await controller.Index(null, null, null, null, "24h", null, null, CancellationToken.None);
-
-        Assert.IsType<ViewResult>(result);
-        // The first read was Warming; the wait re-read until the stash landed.
-        cacheMock.Verify(c => c.GetCurrentAsync(
-            It.IsAny<DashboardPageManifest>(), It.IsAny<DashboardPageWindow>(), It.IsAny<CancellationToken>()),
-            Times.AtLeast(2));
-        Assert.Same(page, controller.HttpContext.Items["sb.dashboard.pageresult"]);
-    }
-
-    [Fact]
-    public async Task Index_waits_for_the_first_paint_stash_on_the_pinned_12h_window()
-    {
-        // 12h joined the pinned prewarm set on 2026-08-14 (operator directive: every
-        // standard window's chart must be prerendered — the old 12h exclusion left every
-        // 12h switch cold-missing). The site controller now holds the paint for 12h like
-        // any other pinned window.
-        var page = CompleteSitePage();
-        var cacheMock = new Mock<IDashboardContentCache>();
-        cacheMock
-            .SetupSequence(c => c.GetCurrentAsync(
-                It.IsAny<DashboardPageManifest>(), It.IsAny<DashboardPageWindow>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DashboardPageResult.Warming)
-            .ReturnsAsync(page);
-        var controller = NewController(cacheMock);
-
-        var result = await controller.Index(null, null, null, null, "12h", null, null, CancellationToken.None);
+        var result = await controller.Index(null, null, null, null, window, null, null, CancellationToken.None);
 
         Assert.IsType<ViewResult>(result);
         cacheMock.Verify(c => c.GetCurrentAsync(
             It.IsAny<DashboardPageManifest>(), It.IsAny<DashboardPageWindow>(), It.IsAny<CancellationToken>()),
-            Times.AtLeast(2));
-        Assert.Same(page, controller.HttpContext.Items["sb.dashboard.pageresult"]);
+            Times.Exactly(enablePushUpdates ? 2 : 1));
+        Assert.Same(enablePushUpdates ? page : null, controller.HttpContext.Items["sb.dashboard.pageresult"]);
     }
 
     [Fact]

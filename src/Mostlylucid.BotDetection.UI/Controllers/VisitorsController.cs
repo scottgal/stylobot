@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Mostlylucid.BotDetection.UI.Configuration;
 using Mostlylucid.BotDetection.UI.Dashboard;
 using Mostlylucid.BotDetection.UI.Dashboard.Composition;
 using Mostlylucid.BotDetection.UI.Dashboard.Materialization;
@@ -30,19 +31,22 @@ public sealed class VisitorsController : Controller
     private readonly IDashboardPageManifestSource _manifests;
     private readonly IOptions<DashboardLayoutOptions> _layout;
     private readonly IOptions<DashboardMaterializerOptions> _materializerOpts;
+    private readonly bool _pushEnabled;
 
     public VisitorsController(
         IDashboardEventStore eventStore,
         IDashboardContentCache contentCache,
         IDashboardPageManifestSource manifests,
         IOptions<DashboardLayoutOptions> layout,
-        IOptions<DashboardMaterializerOptions>? materializerOpts = null)
+        IOptions<DashboardMaterializerOptions>? materializerOpts = null,
+        IOptions<StyloBotDashboardOptions>? dashboardOpts = null)
     {
         _eventStore = eventStore;
         _contentCache = contentCache;
         _manifests = manifests;
         _layout = layout;
         _materializerOpts = materializerOpts ?? Microsoft.Extensions.Options.Options.Create(new DashboardMaterializerOptions());
+        _pushEnabled = dashboardOpts?.Value.EnablePushUpdates ?? false;
     }
 
     [HttpGet("")]
@@ -96,7 +100,7 @@ public sealed class VisitorsController : Controller
                 // warming branch, so a cold stash painted zeros beside real widgets).
                 // Same shape as SiteController/TrafficController: PINNED default views
                 // only, bounded by FirstPaintStashWaitMs; the read never composes.
-                if (page is { IsWarming: true }
+                if (_pushEnabled && page is { IsWarming: true }
                     && _materializerOpts.Value.PrewarmWindows.Contains(windowToken)
                     && _materializerOpts.Value.FirstPaintStashWaitMs > 0)
                 {
@@ -107,13 +111,10 @@ public sealed class VisitorsController : Controller
                         try { page = await _contentCache.GetCurrentAsync(manifest, pageWindow, ct); }
                         catch { break; }
                     }
-        // Terminal state (operator directive 2026-08-13): the bounded wait gave up —
-        // the data feed stayed unavailable (gateway compose flap). Stamp the degraded
-        // marker so the widget renders the explicit "data feed unavailable" state
-        // instead of an infinite spinner; the next tick/beacon retries.
-        if (page is { IsWarming: true })
-            DashboardWarmingSignal.MarkDegraded(HttpContext);
                 }
+
+                if (page is { IsWarming: true })
+                    DashboardWarmingSignal.MarkDegraded(HttpContext);
 
                 HttpContext.Items["sb.dashboard.pageresult"] = page;
             }

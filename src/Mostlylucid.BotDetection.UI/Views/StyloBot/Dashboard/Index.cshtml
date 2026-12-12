@@ -302,7 +302,7 @@
         }
     </footer>
 
-    <sb-live-updates show-status="false" />
+    <sb-live-updates show-status="false" refresh-controls="@(rowRef.Area is "traffic" or "visitors" or "site")" />
 
     @* M1 -- header type-ahead script now loaded by _StylobotNavbar (gated on
        dashboard path) so it ships once across legacy + V2 surfaces. *@
@@ -316,7 +316,7 @@
         // ── World Threat Map ─────────────────────────────────────────────
         function initMap(containerId) {
             var el = document.getElementById(containerId);
-            if (!el || typeof jsVectorMap === 'undefined') return;
+            if (!el || el.dataset.sbMapManaged || typeof jsVectorMap === 'undefined') return;
 
             // Resolve theme variables once at construction. daisyui exposes its palette as
             // CSS custom properties on :root -- pulling them here means the map adopts the
@@ -381,17 +381,13 @@
             }
 
             refreshMap();
-            setInterval(refreshMap, 30000);
             return map;
         }
-
-        initMap('command-map');
-        initMap('countries-map');
 
         // ── Traffic Over Time Chart ──────────────────────────────────────
         function initTimeChart() {
             var el = document.getElementById('time-chart');
-            if (!el || typeof ApexCharts === 'undefined') return;
+            if (!el || el.querySelector('[data-chartlet]') || typeof ApexCharts === 'undefined') return;
 
             // Window selector lives in the card header; default is whatever the markup
             // has marked as active (1h on first paint).
@@ -519,10 +515,15 @@
             }
 
             refreshChart();
-            setInterval(refreshChart, 15000);
         }
 
-        initTimeChart();
+        function mountCharts() {
+            initMap('command-map');
+            initMap('countries-map');
+            initTimeChart();
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mountCharts, { once: true });
+        else mountCharts();
     })();
     </script>
 

@@ -29,9 +29,10 @@ func (m *mockClient) RenderWidget(_ context.Context, _ sb.RenderRequest) (*sb.Re
 }
 func (m *mockClient) Close() error { return nil }
 
-func TestExtractIPFromXFF(t *testing.T) {
+func TestExtractIPUsesCaddyClientAddress(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.Header.Set("X-Forwarded-For", "1.2.3.4, 10.0.0.1")
+	req = req.WithContext(context.WithValue(req.Context(), caddyhttp.VarsCtxKey,
+		map[string]any{caddyhttp.ClientIPVarKey: "1.2.3.4"}))
 	if got := stylobot.ExtractIP(req); got != "1.2.3.4" {
 		t.Errorf("expected 1.2.3.4, got %q", got)
 	}
@@ -40,6 +41,7 @@ func TestExtractIPFromXFF(t *testing.T) {
 func TestExtractIPFromRemoteAddr(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.RemoteAddr = "5.6.7.8:12345"
+	req.Header.Set("X-Forwarded-For", "192.0.2.1")
 	if got := stylobot.ExtractIP(req); got != "5.6.7.8" {
 		t.Errorf("expected 5.6.7.8, got %q", got)
 	}
@@ -73,11 +75,13 @@ func TestExtractTLSPopulatesVersionAndCipher(t *testing.T) {
 	}
 }
 
-func TestExtractTLSReadsJa3AndJa4FromHeaders(t *testing.T) {
+func TestExtractTLSReadsFingerprintsFromCaddyVars(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.TLS = &tls.ConnectionState{Version: tls.VersionTLS12, CipherSuite: tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
-	req.Header.Set("X-JA3-Hash", "769,4866-4867,0-23-65281-10-11,29-23-24,0")
-	req.Header.Set("X-JA4", "t13d1516h2_8daaf6152771_b0da82dd1658")
+	req = req.WithContext(context.WithValue(req.Context(), caddyhttp.VarsCtxKey, map[string]any{
+		"stylobot.ja3": "769,4866-4867,0-23-65281-10-11,29-23-24,0",
+		"stylobot.ja4": "t13d1516h2_8daaf6152771_b0da82dd1658",
+	}))
 
 	info := stylobot.ExtractTLS(req)
 	if info.JA3 != "769,4866-4867,0-23-65281-10-11,29-23-24,0" {
@@ -85,6 +89,19 @@ func TestExtractTLSReadsJa3AndJa4FromHeaders(t *testing.T) {
 	}
 	if info.JA4 != "t13d1516h2_8daaf6152771_b0da82dd1658" {
 		t.Errorf("JA4 not picked up: %q", info.JA4)
+	}
+}
+
+func TestExtractTLSDiscardsClientFingerprintHeaders(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "https://example.com/", nil)
+	req.Header.Set("X-JA3-Hash", "client-value")
+	req.Header.Set("X-JA4", "client-value")
+	if info := stylobot.ExtractTLS(req); info.JA3 != "" || info.JA4 != "" {
+		t.Fatalf("unexpected fingerprint metadata: %+v", info)
+	}
+	headers := stylobot.ExtractHeaders(req)
+	if _, ok := headers["x-ja3-hash"]; ok {
+		t.Fatal("client fingerprint header reached the sidecar")
 	}
 }
 

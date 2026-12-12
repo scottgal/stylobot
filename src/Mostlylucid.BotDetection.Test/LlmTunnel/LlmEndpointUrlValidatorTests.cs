@@ -53,6 +53,7 @@ public class LlmEndpointUrlValidatorTests
     [InlineData("https://169.254.169.254/latest/meta-data")] // AWS imds v1
     [InlineData("http://169.254.0.1/")]                     // any 169.254/16 address
     [InlineData("http://169.254.255.254/")]                 // top of link-local block
+    [InlineData("http://[::ffff:169.254.0.1]/")]
     public void Validate_LinkLocalIpv4Literal_Throws(string url)
     {
         var ex = Assert.Throws<FormatException>(() =>
@@ -81,6 +82,24 @@ public class LlmEndpointUrlValidatorTests
     {
         var uri = LlmEndpointUrlValidator.Validate(url, Description);
         Assert.Equal(new Uri(url), uri);
+    }
+
+    [Fact]
+    public void Api_import_requires_an_exact_configured_host()
+    {
+        Assert.Equal("127.0.0.1", LlmEndpointUrlValidator.Validate(
+            "http://127.0.0.1:11434/", Description, ["127.0.0.1"]).Host);
+        Assert.Throws<FormatException>(() => LlmEndpointUrlValidator.Validate(
+            "http://127.0.0.1:11434/", Description, []));
+    }
+
+    [Fact]
+    public void Tunnel_transport_checks_its_direct_connection_and_disables_redirects()
+    {
+        using var handler = LlmEndpointUrlValidator.CreateHttpHandler();
+        Assert.False(handler.AllowAutoRedirect);
+        Assert.False(handler.UseProxy);
+        Assert.NotNull(handler.ConnectCallback);
     }
 
     [Fact]

@@ -40,3 +40,13 @@ Feeds response-side bot behavior back into request detection by analyzing histor
 
 Typical execution: <1ms (in-memory lookup from ResponseCoordinator).
 Requires ResponseCoordinator middleware to be active for collecting response data.
+
+## Persistence
+
+Per-client history (404-scan counts, honeypot hits, auth failures) is a bounded, TTL-evicted
+in-process cache backed by `SqliteResponseHistoryStore` — a write-behind-LFU durable tier
+(own `response_client_history` table, sibling db file next to the main `DatabasePath`) so a
+pod/process restart mid-scan doesn't silently reset a scanning client's history to zero.
+Aggregate counts only are persisted (not the exact set of distinct 404 paths); a cold load
+seeds a baseline count rather than reconstructing the path set. The store is optional in DI —
+a host that doesn't register it degrades to pre-existing in-memory-only behavior.

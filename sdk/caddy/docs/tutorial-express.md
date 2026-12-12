@@ -306,5 +306,5 @@ Once you have confirmed the headers are flowing and detection looks correct:
 
 - Enable the StyloBot dashboard by running the full `Mostlylucid.BotDetection.Demo` instead of the sidecar. Visit `/_stylobot` to see real-time session timelines, behavioral radar charts, and cluster visualization.
 - Explore the `@stylobot/node` npm package, which provides an Express middleware that wraps the REST API for cases where Caddy is not in the stack.
-- Add TLS to Caddy with `tls internal` for local HTTPS, which enables JA3/JA4 TLS fingerprint detection (the sidecar receives more signal and improves accuracy).
+- Use `tls internal` for local HTTPS. Caddy supplies the TLS version and cipher. A trusted Caddy module can supply JA3 and JA4 through the `stylobot.ja3` and `stylobot.ja4` request variables.
 - Tune `BotDetection:BotThreshold` in the sidecar's `appsettings.json` (default 0.7). A higher value like 0.85 reduces false positives at the cost of letting some borderline bots through.

@@ -123,15 +123,12 @@ public class ResolveBotNameCanonicalReadTests
     }
 
     [Fact]
-    public void Null_cache_is_tolerated_and_falls_through_to_stored_and_lookup()
+    public void Without_a_cache_the_signature_name_precedes_the_request_label()
     {
         var lookup = new Dictionary<string, string?> { ["sig-1"] = "Bingbot" };
 
-        // Pure dashboard-viewer hosts don't register the cache. ResolveBotName
-        // must accept that and degrade to stored/lookup.
-        var resolved = lookup.ResolveBotName(cache: null, "sig-1", storedName: "Googlebot");
-
-        Assert.Equal("Googlebot", resolved);
+        Assert.Equal("Bingbot", lookup.ResolveBotName(null, "sig-1", storedName: "Googlebot"));
+        Assert.Equal("Googlebot", lookup.ResolveBotName(null, "sig-2", storedName: "Googlebot"));
     }
 
     [Fact]

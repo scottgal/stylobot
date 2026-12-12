@@ -215,14 +215,14 @@ public static class ReadEndpoints
         [FromServices] IDashboardEventStore store,
         [FromServices] DashboardAggregateCache aggregateCache,
         DateTime? since = null, DateTime? until = null,
-        string? audience = null)
+        string? audience = null, [FromQuery(Name = "domain")] string[]? domains = null)
     {
         // The warmed aggregateCache snapshot is a single fixed (default-window) materialisation.
         // A request that carries an explicit window (since/until) or an audience filter MUST hit
         // the store with those bounds — otherwise every window returns the byte-identical cached
         // snapshot, which is exactly why the remote/thin-viewer Traffic counter froze across
         // 6h/24h/7d/30d. Only the unqualified default view is served from the cache fast path.
-        var qualified = since is not null || until is not null || !string.IsNullOrEmpty(audience);
+        var qualified = since is not null || until is not null || !string.IsNullOrEmpty(audience) || domains is { Length: > 0 };
         if (!qualified)
         {
             aggregateCache.MarkHit();
@@ -234,7 +234,7 @@ public static class ReadEndpoints
                 });
         }
 
-        var summary = await store.GetSummaryAsync(since, until, audienceFilter: audience);
+        var summary = await store.GetSummaryAsync(since, until, audienceFilter: audience, domains: domains);
         return TypedResults.Ok(new SingleResponse<DashboardSummary> { Data = summary, Meta = new ResponseMeta() });
     }
 
@@ -242,7 +242,7 @@ public static class ReadEndpoints
         [FromServices] IDashboardEventStore store,
         DateTime? since = null, DateTime? until = null,
         string? filter = null, string? country = null, string? bot_type = null,
-        string? threat = null)
+        string? threat = null, [FromQuery(Name = "domain")] string[]? domains = null)
     {
         var now = DateTime.UtcNow;
         var startTime = since ?? now.AddHours(-24);
@@ -250,7 +250,7 @@ public static class ReadEndpoints
 
         var counts = await store.GetVisitorSegmentCountsAsync(
             startTime, endTime, filter: filter, country: country,
-            botType: bot_type, threat: threat);
+            botType: bot_type, threat: threat, domains: domains);
 
         return TypedResults.Ok(new SingleResponse<FilterCounts>
         {
@@ -291,13 +291,15 @@ public static class ReadEndpoints
         [FromServices] DashboardAggregateCache aggregateCache,
         [FromServices] Mostlylucid.BotDetection.UI.Dashboard.Materialization.IDashboardContentCache? contentCache = null,
         [FromServices] Mostlylucid.BotDetection.UI.Dashboard.Composition.IDashboardPageManifestSource? manifests = null,
-        string interval = "5m", DateTime? since = null, DateTime? until = null)
+        string interval = "5m", DateTime? since = null, DateTime? until = null,
+        string? audience = null, [FromQuery(Name = "domain")] string[]? domains = null)
     {
         aggregateCache.MarkHit();
+        var unfiltered = domains is not { Length: > 0 } && string.IsNullOrEmpty(audience);
         var snapshot = aggregateCache.Current;
         // Default-view window only: trailing 24 h at 5-minute buckets.
         // Anything else gets the store path.
-        if (since is null && until is null && interval == "5m"
+        if (unfiltered && since is null && until is null && interval == "5m"
             && snapshot.TimeSeries.Count > 0
             && snapshot.ComputedAt != DateTime.MinValue)
         {
@@ -319,7 +321,7 @@ public static class ReadEndpoints
         // frozen fold served [] through the live compose). The default view's pinned
         // envelope (24h/5m); a miss or an empty bundle falls through to the live
         // compose (the honest pre-envelope behavior during the boot wave).
-        if (contentCache is not null && manifests is not null && since is null && until is null && interval == "5m")
+        if (unfiltered && contentCache is not null && manifests is not null && since is null && until is null && interval == "5m")
         {
             var manifest = manifests.For("dashboard.traffic");
             if (manifest is not null)
@@ -350,7 +352,7 @@ public static class ReadEndpoints
         };
         var start = since ?? DateTime.UtcNow.AddHours(-24);
         var end = until ?? DateTime.UtcNow;
-        var timeseries = await store.GetTimeSeriesAsync(start, end, bucketSize);
+        var timeseries = await store.GetTimeSeriesAsync(start, end, bucketSize, audience, domains);
         return TypedResults.Ok(new PaginatedResponse<DashboardTimeSeriesPoint>
         {
             Data = timeseries,
@@ -362,10 +364,11 @@ public static class ReadEndpoints
     private static async Task<Ok<PaginatedResponse<DashboardCountryStats>>> HandleCountries(
         [FromServices] IDashboardEventStore store,
         [FromServices] DashboardAggregateCache aggregateCache,
-        int limit = 20, DateTime? since = null, DateTime? until = null)
+        int limit = 20, DateTime? since = null, DateTime? until = null,
+        string? audience = null, [FromQuery(Name = "domain")] string[]? domains = null)
     {
         aggregateCache.MarkHit();
-        var countries = await store.GetCountryStatsAsync(limit, since, until);
+        var countries = await store.GetCountryStatsAsync(limit, since, until, audience, domains);
         return TypedResults.Ok(new PaginatedResponse<DashboardCountryStats>
         {
             Data = countries,
@@ -428,10 +431,11 @@ public static class ReadEndpoints
     private static async Task<Ok<PaginatedResponse<DashboardEndpointStats>>> HandleEndpoints(
         [FromServices] IDashboardEventStore store,
         [FromServices] DashboardAggregateCache aggregateCache,
-        int limit = 50, DateTime? since = null, DateTime? until = null)
+        int limit = 50, DateTime? since = null, DateTime? until = null,
+        string? audience = null, [FromQuery(Name = "domain")] string[]? domains = null)
     {
         aggregateCache.MarkHit();
-        var eps = await store.GetEndpointStatsAsync(limit, since, until);
+        var eps = await store.GetEndpointStatsAsync(limit, since, until, audience, domains);
         return TypedResults.Ok(new PaginatedResponse<DashboardEndpointStats>
         {
             Data = eps,
@@ -464,14 +468,15 @@ public static class ReadEndpoints
         [FromServices] SignatureAggregateCache signatureCache,
         [FromServices] IClusterMembershipLookup? clusterLookup,
         int limit = 10, DateTime? since = null, DateTime? until = null,
-        string? audience = null)
+        string? audience = null, [FromQuery(Name = "domain")] string[]? domains = null)
     {
         aggregateCache.MarkHit();
+        var scoped = domains is { Length: > 0 };
         var snapshot = aggregateCache.Current;
         // Aggregate-cache fast path only applies to the legacy bots-only call (no window,
         // no audience). When the caller asks for "all" or "humans" we go direct to the
         // event store -- the cache only holds the precomputed top bots.
-        if (since is null && until is null && string.IsNullOrEmpty(audience)
+        if (!scoped && since is null && until is null && string.IsNullOrEmpty(audience)
             && snapshot.TopBots.Count >= limit
             && snapshot.ComputedAt != DateTime.MinValue)
         {
@@ -492,7 +497,7 @@ public static class ReadEndpoints
         // dashboard hosts pay a sub-ms LAN round-trip for fresh, consistent data
         // instead of duplicating the cache locally. Time-windowed queries still
         // need the event store because the cache only holds the rolling top-N.
-        if (since is null && until is null)
+        if (!scoped && since is null && until is null)
         {
             var cached = signatureCache.GetTopBots(
                 page: 1,
@@ -512,7 +517,7 @@ public static class ReadEndpoints
             }
         }
 
-        var bots = await store.GetTopBotsAsync(limit, since, until, audience);
+        var bots = await store.GetTopBotsAsync(limit, since, until, audience, domains);
 
         // HitTrend is a runtime ring buffer that lives only in SignatureAggregateCache;
         // the DB stores raw detections, not per-minute counts. Without this overlay,
@@ -521,7 +526,7 @@ public static class ReadEndpoints
         // Live Activity sparkline renders as a flat baseline regardless of how
         // much fresh traffic the signature is actually getting. Splice in the live
         // trend from the gateway's in-memory cache for any signature we still hold.
-        for (int i = 0; i < bots.Count; i++)
+        for (int i = 0; !scoped && i < bots.Count; i++)
         {
             if ((bots[i].HitTrend is null || bots[i].HitTrend.Length == 0)
                 && signatureCache.TryGetHitTrend(bots[i].PrimarySignature, out var trend))
@@ -530,7 +535,7 @@ public static class ReadEndpoints
             }
         }
 
-        bots = OverlayRiskVerdict(bots, clusterLookup);
+        if (!scoped) bots = OverlayRiskVerdict(bots, clusterLookup);
 
         return TypedResults.Ok(new PaginatedResponse<DashboardTopBotEntry>
         {
@@ -656,11 +661,11 @@ public static class ReadEndpoints
     private static async Task<Ok<PaginatedResponse<ThreatEntry>>> HandleThreats(
         [FromServices] IDashboardEventStore store,
         [FromServices] DashboardAggregateCache aggregateCache,
-        int limit = 20, DateTime? since = null, DateTime? until = null)
+        int limit = 20, DateTime? since = null, DateTime? until = null, [FromQuery(Name = "domain")] string[]? domains = null)
     {
         aggregateCache.MarkHit();
         var snapshot = aggregateCache.Current;
-        if (since is null && until is null
+        if (domains is not { Length: > 0 } && since is null && until is null
             && snapshot.Threats.Count >= limit
             && snapshot.ComputedAt != DateTime.MinValue)
         {
@@ -673,7 +678,7 @@ public static class ReadEndpoints
             });
         }
 
-        var threats = await store.GetThreatsAsync(limit, since, until);
+        var threats = await store.GetThreatsAsync(limit, since, until, domains);
         return TypedResults.Ok(new PaginatedResponse<ThreatEntry>
         {
             Data = threats,

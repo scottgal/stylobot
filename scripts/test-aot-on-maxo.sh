@@ -62,7 +62,7 @@ RID=win-x64
 
 REPO='C:\build\stylobot'
 RUN_DIR='C:\build\stylobot-aot-run'
-BIN_SRC="$REPO\\src\\Mostlylucid.BotDetection.Console\\bin\\Release\\net10.0\\$RID\\publish\\stylobot.exe"
+BIN_SRC="$REPO\\src\\Mostlylucid.BotDetection.Console\\bin\\Release\\net11.0\\$RID\\publish\\stylobot.exe"
 BIN_RUN="$RUN_DIR\\stylobot.exe"
 LOG_OUT="$RUN_DIR\\stylobot.out.log"
 LOG_ERR="$RUN_DIR\\stylobot.err.log"
@@ -87,7 +87,7 @@ build)
 
     echo ""
     echo "=== Copy publish output to $RUN_DIR ==="
-    PSH "if (-not (Test-Path '$RUN_DIR')) { New-Item -ItemType Directory -Path '$RUN_DIR' | Out-Null }; Copy-Item -Force -Recurse '$REPO\\src\\Mostlylucid.BotDetection.Console\\bin\\Release\\net10.0\\$RID\\publish\\*' '$RUN_DIR\\'; Get-Item '$BIN_RUN' | Select-Object FullName, Length, LastWriteTime | Format-List"
+    PSH "if (-not (Test-Path '$RUN_DIR')) { New-Item -ItemType Directory -Path '$RUN_DIR' | Out-Null }; Copy-Item -Force -Recurse '$REPO\\src\\Mostlylucid.BotDetection.Console\\bin\\Release\\net11.0\\$RID\\publish\\*' '$RUN_DIR\\'; Get-Item '$BIN_RUN' | Select-Object FullName, Length, LastWriteTime | Format-List"
     ;;
 
 start)

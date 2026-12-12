@@ -4,7 +4,10 @@ namespace Mostlylucid.BotDetection.Llm.Tunnel;
 public static class LlmNodeImporter
 {
     public static (LlmNodeDescriptor descriptor, LlmNodeImportResponse response)
-        ImportKey(string connectionKeyStr)
+        ImportKey(string connectionKeyStr) => ImportKey(connectionKeyStr, allowedHosts: null);
+
+    public static (LlmNodeDescriptor descriptor, LlmNodeImportResponse response)
+        ImportKey(string connectionKeyStr, IReadOnlyCollection<string>? allowedHosts)
     {
         LlmTunnelConnectionKey key;
         try
@@ -20,7 +23,7 @@ public static class LlmNodeImporter
 
         // A connection key is an importable artifact; a hostile TunnelUrl would
         // turn this controller into an SSRF proxy against internal services.
-        LlmEndpointUrlValidator.Validate(p.TunnelUrl, "Connection key TunnelUrl");
+        LlmEndpointUrlValidator.Validate(p.TunnelUrl, "Connection key TunnelUrl", allowedHosts);
 
         var descriptor = new LlmNodeDescriptor
         {

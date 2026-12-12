@@ -19,6 +19,7 @@ public sealed class DashboardContentCache : IDashboardContentCache, IAsyncDispos
     private readonly SlidingCacheAtom<DashboardContentKey, DashboardPageResult> _atom;
     private readonly Func<long> _currentTick;
     private readonly IOptions<DashboardMaterializerOptions> _optionsAccessor;
+    private readonly SemaphoreSlim? _requestComposeGate;
 
     // Startup-snapshot only (FOSS hard rule: no runtime options-reload -- hot-reload is
     // commercial-only). Captured once at construction; a config change needs a process restart.
@@ -75,12 +76,23 @@ public sealed class DashboardContentCache : IDashboardContentCache, IAsyncDispos
         Func<long> currentTick,
         IOptions<DashboardMaterializerOptions> options,
         SignalSink? signals = null)
+        : this(compose, currentTick, options, signals, renderOnRequest: false)
+    {
+    }
+
+    internal DashboardContentCache(
+        Func<DashboardPageManifest, DashboardPageWindow, CancellationToken, Task<DashboardPageResult>> compose,
+        Func<long> currentTick,
+        IOptions<DashboardMaterializerOptions> options,
+        SignalSink? signals,
+        bool renderOnRequest)
     {
         ArgumentNullException.ThrowIfNull(compose);
         ArgumentNullException.ThrowIfNull(currentTick);
         ArgumentNullException.ThrowIfNull(options);
         _currentTick = currentTick;
         _optionsAccessor = options;
+        _requestComposeGate = renderOnRequest ? new SemaphoreSlim(1, 1) : null;
 
         var sink = signals ?? new SignalSink(
             Math.Max(2, _options.ContentCacheMaxEntries * 2),
@@ -127,6 +139,9 @@ public sealed class DashboardContentCache : IDashboardContentCache, IAsyncDispos
     public Task<DashboardPageResult> GetCurrentAsync(
         DashboardPageManifest manifest, DashboardPageWindow window, CancellationToken ct)
     {
+        if (_requestComposeGate is not null)
+            return ComposeForRequestAsync(new DashboardContentKey(manifest, window, _currentTick()), _requestComposeGate, ct);
+
         // Resolve to the LATEST warmed tick for this envelope (current or a recent previous),
         // NOT strictly the current tick — so a request while the materializer is behind (slow
         // compose, contention, whatever) still gets the last REAL snapshot instead of a
@@ -141,6 +156,34 @@ public sealed class DashboardContentCache : IDashboardContentCache, IAsyncDispos
         var stampedEnv = DashboardContentEnvelope.From(manifest, stampedWindow);
         var readTick = _latestWarmTick.TryGetValue(stampedEnv, out var warmed) ? warmed : _currentTick();
         return GetAsync(manifest, stampedWindow, readTick, ct);
+    }
+
+    private async Task<DashboardPageResult> ComposeForRequestAsync(
+        DashboardContentKey key, SemaphoreSlim gate, CancellationToken ct)
+    {
+        if (_atom.TryGet(key, out var cached)) return cached!;
+
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var timeoutMs = _options.ComposeTimeoutMs > 0
+            ? _options.ComposeTimeoutMs
+            : DashboardMaterializerOptions.DefaultComposeTimeoutMs;
+        budget.CancelAfter(timeoutMs);
+        try
+        {
+            await gate.WaitAsync(budget.Token);
+            try
+            {
+                return await _atom.GetOrComputeAsync(key, budget.Token);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return DashboardPageResult.Warming;
+        }
     }
 
     public async Task<DashboardPageResult> WarmAsync(
@@ -206,5 +249,9 @@ public sealed class DashboardContentCache : IDashboardContentCache, IAsyncDispos
         return 0.05;
     }
 
-    public ValueTask DisposeAsync() => _atom.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _atom.DisposeAsync();
+        _requestComposeGate?.Dispose();
+    }
 }

@@ -7,4 +7,7 @@ public class StyloBotApiOptions
     public int MaxBatchSize { get; set; } = 100;
     public bool InjectResponseHeaders { get; set; }
     public bool ForwardRequestHeaders { get; set; }
+
+    /// <summary>Exact DNS names or IP addresses accepted in API-imported LLM tunnel keys.</summary>
+    public string[] LlmNodeAllowedHosts { get; set; } = [];
 }

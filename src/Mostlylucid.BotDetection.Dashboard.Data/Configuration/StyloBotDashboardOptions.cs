@@ -190,6 +190,9 @@ public sealed class StyloBotDashboardOptions
     /// </summary>
     public int UserActiveCooldownMs { get; set; } = 3000;
 
+    /// <summary>Enable SignalR widget updates and background page materialization.</summary>
+    public bool EnablePushUpdates { get; set; }
+
     /// <summary>
     ///     Exposes the "Pin Endpoint" admin UI on the Endpoints widget.
     ///     Default <c>false</c> -- the button is a write operation
@@ -357,14 +360,14 @@ public sealed class StyloBotDashboardOptions
 
     /// <summary>
     ///     When true, enables built-in ASP.NET Core Identity bearer/cookie auth for the dashboard.
-    ///     Registers <c>AddIdentityApiEndpoints&lt;StyloBotUser&gt;()</c> and mounts login/register
+    ///     Registers <c>AddIdentityApiEndpoints&lt;StyloBotUser&gt;()</c> and mounts login
     ///     endpoints at <c>{BasePath}/auth/*</c>. User accounts are stored in <c>dashboard_users</c>
     ///     in the existing SQLite database. No external auth provider required.
     ///     <para>
-    ///     First-run: visit <c>{BasePath}/setup</c> to create the initial admin account.
+    ///     First-run: set <see cref="IdentitySetupKey"/> and visit <c>{BasePath}/setup</c>.
     ///     </para>
     ///     <para>
-    ///     Email sender: StyloBot registers a dev no-op sender by default (logs tokens to console).
+    ///     Email sender: the default sender logs links and codes only in Development.
     ///     For production, register your own <c>IEmailSender&lt;StyloBotUser&gt;</c> or configure
     ///     SMTP via <c>StyloBot:Smtp</c> in appsettings.json after calling
     ///     <c>AddStyloBotSmtp()</c> on the service collection.
@@ -376,6 +379,12 @@ public sealed class StyloBotDashboardOptions
     ///     Default: false.
     /// </summary>
     public bool RequireAuthentication { get; set; }
+
+    /// <summary>A bootstrap secret of at least 32 characters for first-account setup.</summary>
+    public string? IdentitySetupKey { get; set; }
+
+    /// <summary>IDs of existing Identity users explicitly authorized to operate this dashboard.</summary>
+    public string[] IdentityOperatorUserIds { get; set; } = [];
 
     /// <summary>
     ///     FOSS config-credential dashboard view-auth (login page + cookie). Opt-in:

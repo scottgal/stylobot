@@ -4,7 +4,7 @@
 # to point at your upstream; without any routes the binary still runs and serves
 # the dashboard for its own incoming traffic.
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 COPY ["Stylobot.All/Stylobot.All.csproj", "Stylobot.All/"]
@@ -24,7 +24,7 @@ COPY . .
 WORKDIR "/src/Stylobot.All"
 RUN dotnet publish "Stylobot.All.csproj" -c Release -o /app/publish /p:UseAppHost=false /p:CopyOutputSymbolsToPublishDirectory=false /p:GeneratePackageOnBuild=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*

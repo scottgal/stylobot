@@ -804,7 +804,7 @@ public sealed class SignatureAggregateCache
                 // A fallback-shaped resolved name means "no name yet" -- project the
                 // aggregate's own class/country/fp8 instead (operator ruling 2026-09-09).
                 BotName = ProvisionalNameProjection.Resolve(
-                    GetResolvedName(signature), signature, verdict?.BotType, agg.CountryCode, agg.UserAgent),
+                    GetResolvedName(signature), signature, verdict?.BotType, agg.CountryCode, agg.UserAgent, verdict?.BotProbability),
                 BotType = verdict?.BotType,
                 CountryCode = agg.CountryCode,
                 UserAgent = agg.UserAgent,
@@ -1214,7 +1214,7 @@ public sealed class SignatureAggregateCache
                 // A null or fallback-shaped value means "no name yet" -- the aggregate's
                 // own class/country/fp8 are projected instead (operator ruling 2026-09-09).
                 BotName = ProvisionalNameProjection.Resolve(
-                    GetResolvedName(signature), signature, verdict?.BotType, agg.CountryCode, agg.UserAgent),
+                    GetResolvedName(signature), signature, verdict?.BotType, agg.CountryCode, agg.UserAgent, verdict?.BotProbability),
                 CustomBotName = customName,
                 BotType = verdict?.BotType,
                 RiskBand = verdict?.RiskBand,

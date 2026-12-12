@@ -6,14 +6,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	sb "github.com/scottgal/stylobot-go"
 )
 
-// ExtractIP returns the originating client IP from X-Forwarded-For or RemoteAddr.
+// ExtractIP uses Caddy's trusted-proxy resolution or the socket peer.
 func ExtractIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.SplitN(xff, ",", 2)
-		return strings.TrimSpace(parts[0])
+	if clientIP, ok := caddyhttp.GetVar(r.Context(), caddyhttp.ClientIPVarKey).(string); ok && net.ParseIP(clientIP) != nil {
+		return clientIP
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -26,16 +26,22 @@ func ExtractIP(r *http.Request) string {
 func ExtractHeaders(r *http.Request) map[string]string {
 	out := make(map[string]string, len(r.Header))
 	for k, v := range r.Header {
-		out[strings.ToLower(k)] = strings.Join(v, ", ")
+		name := strings.ToLower(k)
+		switch name {
+		case "x-ja3-hash", "x-ja3-string", "x-ja4", "x-ja4-fingerprint", "x-ja4-hash",
+			"x-client-tls-version", "x-tls-protocol", "x-client-tls-cipher", "x-tls-cipher",
+			"x-client-tls-ext-sha1", "x-client-http-version", "sb-http-version", "x-client-asn":
+			continue
+		default:
+			out[name] = strings.Join(v, ", ")
+		}
 	}
 	return out
 }
 
 // ExtractTLS returns the TLS fingerprint metadata for the request, or nil when
-// the request did not arrive over TLS. JA3/JA4 are populated only when a
-// third-party Caddy plugin has set the X-JA3-Hash / X-JA4 headers (the standard
-// library doesn't compute these). Version + Cipher always populate when r.TLS
-// is set, since Caddy is doing TLS termination and has them natively.
+// the request did not arrive over TLS. A trusted server-side module may supply
+// JA3 and JA4 via the stylobot.ja3 and stylobot.ja4 Caddy request variables.
 func ExtractTLS(r *http.Request) *sb.TLSInfo {
 	if r.TLS == nil {
 		return nil
@@ -44,14 +50,8 @@ func ExtractTLS(r *http.Request) *sb.TLSInfo {
 		Version: tlsVersionString(r.TLS.Version),
 		Cipher:  tls.CipherSuiteName(r.TLS.CipherSuite),
 	}
-	if ja3 := r.Header.Get("X-JA3-Hash"); ja3 != "" {
-		info.JA3 = ja3
-	}
-	if ja4 := r.Header.Get("X-JA4"); ja4 != "" {
-		info.JA4 = ja4
-	} else if ja4 := r.Header.Get("X-JA4-Fingerprint"); ja4 != "" {
-		info.JA4 = ja4
-	}
+	info.JA3, _ = caddyhttp.GetVar(r.Context(), "stylobot.ja3").(string)
+	info.JA4, _ = caddyhttp.GetVar(r.Context(), "stylobot.ja4").(string)
 	return info
 }
 

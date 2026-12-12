@@ -9,10 +9,9 @@
     <div class="flex items-center gap-2 whitespace-nowrap">
         <span class="whitespace-nowrap">@Model.FirstItem–@Model.LastItem of @Model.TotalCount.ToString("N0")</span>
         <select title="Rows per page"
-                hx-get="@Model.PageSizeUrl(10)"
                 hx-target="#@Model.TargetId"
-                hx-swap="outerHTML transition:true"
-                onchange="this.value && htmx.ajax('GET', this.options[this.selectedIndex].dataset.url, { target: '#@Model.TargetId', swap: 'outerHTML transition:true' })"
+                x-data
+                x-on:change="htmx.ajax('GET', $el.selectedOptions[0].dataset.url, { source: $el, target: $el.getAttribute('hx-target'), swap: 'outerHTML transition:true' })"
                 class="select select-xs select-bordered text-[10px] min-h-0 h-6 py-0">
             @foreach (var size in new[] { 10, 25, 50, 100 })
             {

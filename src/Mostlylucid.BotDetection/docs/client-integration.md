@@ -262,6 +262,12 @@ Wires up the dashboard's SignalR client. Reconnect / debounce / refresh cadence 
                  show-status="true" />
 ```
 
+By default the tag helper emits its own vendored htmx + SignalR `<script>` tags. If your host
+layout already loads htmx and SignalR for every page (so the dashboard would otherwise get a
+second, duplicate copy — which broke `hx-post` interception), set
+`StyloBotDashboardOptions.SuppressVendorScripts = true` and let the host layout be the single
+source. Per-tag opt-out is also available via `include-vendor-scripts="false"`.
+
 See [signalr-beacon-architecture.md](signalr-beacon-architecture.md) for the broadcast contract.
 
 #### `<bot-ticker>`

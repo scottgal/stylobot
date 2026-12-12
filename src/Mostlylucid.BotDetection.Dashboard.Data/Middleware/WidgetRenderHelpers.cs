@@ -418,7 +418,7 @@ public static class WidgetRenderHelpers
         {
             var e = named[i];
             var projected = ProvisionalNameProjection.Resolve(
-                e.BotName, e.PrimarySignature, e.BotType, e.CountryCode, e.UserAgent);
+                e.BotName, e.PrimarySignature, e.BotType, e.CountryCode, e.UserAgent, e.BotProbability);
             if (!string.Equals(projected, e.BotName, StringComparison.Ordinal))
                 named[i] = e with { BotName = projected };
         }

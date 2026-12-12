@@ -1,5 +1,3 @@
-using System.Net;
-using Microsoft.AspNetCore.HttpOverrides;
 using Mostlylucid.BotDetection.EndpointPolicies;
 using Mostlylucid.BotDetection.Extensions;
 using Mostlylucid.BotDetection.Honeypot;
@@ -132,62 +130,7 @@ try
 
     // Forward headers from reverse proxy (Caddy) so bot detection sees the real client IP.
     // Without this, the gateway sees Caddy's Docker bridge IP (172.x.x.x) instead.
-    builder.Services.Configure<ForwardedHeadersOptions>(options =>
-    {
-        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-
-        var trustAllProxies = builder.Environment.IsDevelopment() ||
-                              builder.Configuration.GetValue("Network:TrustAllForwardedProxies", false) ||
-                              bool.TryParse(Environment.GetEnvironmentVariable("TRUST_ALL_FORWARDED_PROXIES"), out var trustAll) &&
-                              trustAll;
-
-        if (trustAllProxies)
-        {
-            if (!builder.Environment.IsDevelopment())
-                Log.Warning("TrustAllForwardedProxies is enabled outside Development. " +
-                            "This allows IP spoofing via X-Forwarded-For. " +
-                            "Configure Network:KnownNetworks/KnownProxies for production.");
-            // Trusting "all" proxies in ASP.NET requires explicit any-network
-            // entries -- the default behaviour when KnownProxies / KnownIPNetworks
-            // are both empty is to IGNORE X-Forwarded-For entirely, so the
-            // pipeline sees the docker bridge IP for every external request.
-            // That misclassifies tunnel-exit traffic as a single internal client,
-            // collapses every visitor onto the same fingerprint, and trips the
-            // generic-Tool throttle on the home dashboard. Add the IPv4 and IPv6
-            // "any" networks so every upstream proxy is trusted; uncap
-            // ForwardLimit so a request behind multiple hops (e.g. browser ->
-            // Cloudflare -> cloudflared -> reverse-proxy -> gateway) still
-            // walks the chain to the first untrusted client.
-            options.KnownIPNetworks.Clear();
-            options.KnownProxies.Clear();
-            options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Any, 0));
-            options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.IPv6Any, 0));
-            options.ForwardLimit = null;
-            return;
-        }
-
-        options.KnownIPNetworks.Clear();
-        options.KnownProxies.Clear();
-
-        var knownNetworkList = builder.Configuration["Network:KnownNetworks"] ??
-                               Environment.GetEnvironmentVariable("KNOWN_NETWORKS") ??
-                               string.Empty;
-        foreach (var network in knownNetworkList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var parts = network.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 2 &&
-                IPAddress.TryParse(parts[0], out var prefix) &&
-                int.TryParse(parts[1], out var prefixLength))
-                options.KnownIPNetworks.Add(new System.Net.IPNetwork(prefix, prefixLength));
-        }
-
-        var knownProxyList = builder.Configuration["Network:KnownProxies"] ??
-                             Environment.GetEnvironmentVariable("KNOWN_PROXIES") ??
-                             string.Empty;
-        foreach (var proxy in knownProxyList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            if (IPAddress.TryParse(proxy, out var ip))
-                options.KnownProxies.Add(ip);
-    });
+    builder.Services.AddStyloBotTrustedForwardedHeaders(builder.Configuration);
 
     // Add gateway configuration (binds env vars including TLS options)
     builder.Services.AddGatewayConfiguration(builder.Configuration);
@@ -336,20 +279,7 @@ try
     // Initialize profile calibration store (no-op when profile mode disabled)
     await app.InitializeProfileStoreAsync();
 
-    // Capture the ORIGINAL TCP peer BEFORE the forwarded-headers processing overwrites
-    // Connection.RemoteIpAddress (the site's own calls carry the browser's X-Forwarded-For,
-    // and the InternalTrust peer-only evaluation must see the real peer — the staging 429
-    // incident, 2026-08-16). IpAtom reads the stash; hosts without the capture fall back to
-    // the (possibly overwritten) Connection.RemoteIpAddress.
-    app.Use(async (context, next) =>
-    {
-        context.Items[Mostlylucid.BotDetection.Middleware.BotDetectionMiddleware.OriginalTcpPeerItemKey]
-            = context.Connection.RemoteIpAddress;
-        await next();
-    });
-
-    // Forward headers FIRST so bot detection sees real client IPs, not Docker bridge IPs
-    app.UseForwardedHeaders();
+    app.UseStyloBotTrustedForwardedHeaders();
 
     // Anti-spoofing: drop X-Bot-Detection-* verdict headers a visitor attached
     // (this gateway computes its own and re-emits them via UseStyloBotForwardedHeaders),

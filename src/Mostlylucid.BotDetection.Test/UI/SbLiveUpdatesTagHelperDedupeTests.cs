@@ -31,12 +31,13 @@ public sealed class SbLiveUpdatesTagHelperDedupeTests
         return (rendered, output);
     }
 
-    private static (SbLiveUpdatesTagHelper helper, TagHelperContext context) Build()
+    private static (SbLiveUpdatesTagHelper helper, TagHelperContext context) Build(bool pushEnabled = true)
     {
         var http = new DefaultHttpContext();
+        http.Request.QueryString = new QueryString("?window=24h&country=GB");
         var helper = new SbLiveUpdatesTagHelper(
             new HttpContextAccessor { HttpContext = http },
-            new StyloBotDashboardOptions());
+            new StyloBotDashboardOptions { EnablePushUpdates = pushEnabled });
         var context = new TagHelperContext(
             tagName: "sb-live-updates",
             allAttributes: new TagHelperAttributeList(),
@@ -69,7 +70,7 @@ public sealed class SbLiveUpdatesTagHelperDedupeTests
         var http2 = new DefaultHttpContext();
         var helper2 = new SbLiveUpdatesTagHelper(
             new HttpContextAccessor { HttpContext = http2 },
-            new StyloBotDashboardOptions());
+            new StyloBotDashboardOptions { EnablePushUpdates = true });
         var context2 = new TagHelperContext(
             tagName: "sb-live-updates",
             allAttributes: new TagHelperAttributeList(),
@@ -79,5 +80,20 @@ public sealed class SbLiveUpdatesTagHelperDedupeTests
 
         Assert.Contains("sb-live-updates.js", first);
         Assert.Contains("sb-live-updates.js", second);
+    }
+
+    [Fact]
+    public void Default_dashboard_emits_manual_refresh_and_no_push_scripts()
+    {
+        var (helper, context) = Build(pushEnabled: false);
+        helper.RefreshControls = true;
+
+        var (rendered, _) = Render(helper, context);
+
+        Assert.Contains("href=\"?window=24h&amp;country=GB\"", rendered);
+        Assert.Contains("sb-dashboard-page.js", rendered);
+        Assert.DoesNotContain("sb-live-updates.js", rendered);
+        Assert.DoesNotContain("policy-stack-realtime.js", rendered);
+        Assert.DoesNotContain("signalr.min.js", rendered);
     }
 }

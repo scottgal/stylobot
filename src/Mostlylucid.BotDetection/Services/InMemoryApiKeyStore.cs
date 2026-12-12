@@ -127,6 +127,8 @@ public sealed class InMemoryApiKeyStore : IApiKeyStore
             Tags = matchedConfig.Tags.AsReadOnly(),
             DisableLearningWrites = matchedConfig.DisableLearningWrites,
             AllowImpersonation = matchedConfig.AllowImpersonation,
+            AllowLlmNodeManagement = matchedConfig.AllowLlmNodeManagement,
+            AllowDashboardWrites = matchedConfig.AllowDashboardWrites,
             BoundIdentity = matchedConfig.BoundIdentity
         };
 
