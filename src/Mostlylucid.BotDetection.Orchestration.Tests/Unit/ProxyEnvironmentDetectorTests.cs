@@ -1,18 +1,17 @@
-using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Mostlylucid.BotDetection.Middleware;
 using Mostlylucid.BotDetection.Models;
 using Mostlylucid.BotDetection.Proxy;
-using Mostlylucid.Ephemeral.Atoms.Taxonomy.Ledger;
 
 namespace Mostlylucid.BotDetection.Orchestration.Tests.Unit;
 
 /// <summary>
 ///     Unit tests for ProxyEnvironmentDetector.
-///     Covers topology auto-detection, per-topology IP extraction, scheme inference,
-///     config override, and thread-safe one-time caching.
+///     Covers topology inference after trusted forwarding, canonical connection values,
+///     configuration overrides, and thread-safe one-time caching.
 /// </summary>
 public class ProxyEnvironmentDetectorTests
 {
@@ -44,6 +43,13 @@ public class ProxyEnvironmentDetectorTests
         return ctx;
     }
 
+    private static DefaultHttpContext CreateForwardedContext(Dictionary<string, string> headers)
+    {
+        var context = CreateContext(headers, remoteIp: "198.51.100.10");
+        context.Items[BotDetectionMiddleware.OriginalTcpPeerItemKey] = IPAddress.Parse("192.0.2.10");
+        return context;
+    }
+
     // ==========================================
     // Topology detection - auto mode
     // ==========================================
@@ -63,7 +69,7 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_CfConnectingIpHeader_ReturnsCloudflare()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.2.3.4" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.2.3.4" });
 
         _ = detector.GetRealClientIp(ctx);
 
@@ -74,7 +80,7 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_CfRayHeader_ReturnsCloudflare()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["CF-Ray"] = "abc123-LHR" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["CF-Ray"] = "abc123-LHR" });
 
         _ = detector.GetRealClientIp(ctx);
 
@@ -85,7 +91,7 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_CloudFrontViewerAddressHeader_ReturnsCloudFront()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["CloudFront-Viewer-Address"] = "1.2.3.4:54321" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["CloudFront-Viewer-Address"] = "1.2.3.4:54321" });
 
         _ = detector.GetRealClientIp(ctx);
 
@@ -96,7 +102,7 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_XAmzCfIdHeader_ReturnsCloudFront()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["X-Amz-Cf-Id"] = "somevalue" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["X-Amz-Cf-Id"] = "somevalue" });
 
         _ = detector.GetRealClientIp(ctx);
 
@@ -107,7 +113,7 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_FastlyClientIpHeader_ReturnsFastly()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["Fastly-Client-IP"] = "5.6.7.8" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["Fastly-Client-IP"] = "5.6.7.8" });
 
         _ = detector.GetRealClientIp(ctx);
 
@@ -118,7 +124,7 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_XRealIpHeader_ReturnsNginx()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["X-Real-IP"] = "9.10.11.12" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["X-Real-IP"] = "9.10.11.12" });
 
         _ = detector.GetRealClientIp(ctx);
 
@@ -129,7 +135,7 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_XForwardedForOnly_ReturnsGeneric()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["X-Forwarded-For"] = "20.30.40.50" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["X-Forwarded-For"] = "20.30.40.50" });
 
         _ = detector.GetRealClientIp(ctx);
 
@@ -185,228 +191,66 @@ public class ProxyEnvironmentDetectorTests
     public void DetectedTopology_AutoMode_PerformsAutoDetection(string mode)
     {
         var detector = CreateDetector(mode: mode);
-        var ctx = CreateContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.2.3.4" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.2.3.4" });
 
         _ = detector.GetRealClientIp(ctx);
 
         Assert.Equal(ProxyTopology.Cloudflare, detector.DetectedTopology);
     }
 
-    // ==========================================
-    // IP extraction - per topology
-    // ==========================================
-
-    [Fact]
-    public void GetRealClientIp_Cloudflare_ReadsCfConnectingIp()
+    [Theory]
+    [InlineData("Cloudflare", "CF-Connecting-IP", "203.0.113.22")]
+    [InlineData("CloudFront", "CloudFront-Viewer-Address", "203.0.113.22:54321")]
+    [InlineData("Fastly", "Fastly-Client-IP", "203.0.113.22")]
+    [InlineData("Nginx", "X-Real-IP", "203.0.113.22")]
+    [InlineData("Generic", "X-Forwarded-For", "203.0.113.22, 192.0.2.10")]
+    public void GetRealClientIp_UsesTheCanonicalConnectionAddress(string mode, string headerName, string headerValue)
     {
-        var detector = CreateDetector(mode: "Cloudflare");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["CF-Connecting-IP"] = "1.2.3.4",
-            ["X-Forwarded-For"] = "10.0.0.1"  // should be ignored
-        });
+        var detector = CreateDetector(mode);
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { [headerName] = headerValue });
 
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("1.2.3.4", ip);
+        Assert.Equal("198.51.100.10", detector.GetRealClientIp(ctx));
     }
 
     [Fact]
-    public void GetRealClientIp_CloudFront_ParsesViewerAddressStrippingPort()
-    {
-        var detector = CreateDetector(mode: "CloudFront");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["CloudFront-Viewer-Address"] = "203.0.113.42:54321"
-        });
-
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("203.0.113.42", ip);
-    }
-
-    [Fact]
-    public void GetRealClientIp_Fastly_ReadsFastlyClientIp()
-    {
-        var detector = CreateDetector(mode: "Fastly");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["Fastly-Client-IP"] = "5.6.7.8",
-            ["X-Forwarded-For"] = "10.0.0.1"  // should be ignored
-        });
-
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("5.6.7.8", ip);
-    }
-
-    [Fact]
-    public void GetRealClientIp_Nginx_ReadsXRealIp()
-    {
-        var detector = CreateDetector(mode: "Nginx");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Real-IP"] = "9.10.11.12",
-            ["X-Forwarded-For"] = "10.0.0.1"  // should be ignored
-        });
-
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("9.10.11.12", ip);
-    }
-
-    [Fact]
-    public void GetRealClientIp_Generic_ReadsLeftmostXForwardedFor()
+    public void GetRealClientIp_NoConnectionAddress_ReturnsEmpty()
     {
         var detector = CreateDetector(mode: "Generic");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Forwarded-For"] = "20.30.40.50, 10.0.0.1, 172.16.0.1"
-        });
+        var ctx = CreateContext(new Dictionary<string, string> { ["X-Forwarded-For"] = "203.0.113.22" });
 
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("20.30.40.50", ip);
+        Assert.Equal(string.Empty, detector.GetRealClientIp(ctx));
     }
 
-    [Fact]
-    public void GetRealClientIp_Direct_ReadsRemoteIpAddress()
+    [Theory]
+    [InlineData("Cloudflare", "http", "https")]
+    [InlineData("Nginx", "https", "http")]
+    [InlineData("Generic", "http", "HTTPS, http")]
+    public void GetRealScheme_UsesTheCanonicalRequestScheme(string mode, string scheme, string headerValue)
     {
-        var detector = CreateDetector(mode: "Direct");
-        var ctx = CreateContext(remoteIp: "198.51.100.1");
+        var detector = CreateDetector(mode);
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["X-Forwarded-Proto"] = headerValue });
+        ctx.Request.Scheme = scheme;
 
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("198.51.100.1", ip);
+        Assert.Equal(scheme, detector.GetRealScheme(ctx));
     }
 
-    [Fact]
-    public void GetRealClientIp_Direct_NoRemoteIp_ReturnsEmpty()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DetectedTopology_RequiresTrustedForwardingBeforeCaching(bool recordOriginalPeer)
     {
-        var detector = CreateDetector(mode: "Direct");
-        var ctx = CreateContext(); // no RemoteIpAddress
+        var detector = CreateDetector();
+        var direct = CreateContext(new Dictionary<string, string> { ["CF-Ray"] = "untrusted" },
+            remoteIp: "192.0.2.10");
+        if (recordOriginalPeer)
+            direct.Items[BotDetectionMiddleware.OriginalTcpPeerItemKey] = direct.Connection.RemoteIpAddress;
 
-        var ip = detector.GetRealClientIp(ctx);
+        Assert.Equal("192.0.2.10", detector.GetRealClientIp(direct));
+        Assert.Equal(ProxyTopology.Direct, detector.DetectedTopology);
 
-        Assert.Equal(string.Empty, ip);
-    }
-
-    // ==========================================
-    // Fallback chain
-    // ==========================================
-
-    [Fact]
-    public void GetRealClientIp_CloudflareMissingCfHeader_FallsBackToXff()
-    {
-        var detector = CreateDetector(mode: "Cloudflare");
-        // CF-Connecting-IP absent, but XFF is present
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Forwarded-For"] = "1.2.3.4, 10.0.0.1"
-        });
-
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("1.2.3.4", ip);
-    }
-
-    [Fact]
-    public void GetRealClientIp_CloudFrontMissingViewerAddress_FallsBackToXff()
-    {
-        var detector = CreateDetector(mode: "CloudFront");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Forwarded-For"] = "203.0.113.99, 10.0.0.1"
-        });
-
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal("203.0.113.99", ip);
-    }
-
-    [Fact]
-    public void GetRealClientIp_NoHeadersAndNoRemoteIp_ReturnsEmpty()
-    {
-        var detector = CreateDetector(mode: "Generic");
-        var ctx = CreateContext(); // no headers, no RemoteIpAddress
-
-        var ip = detector.GetRealClientIp(ctx);
-
-        Assert.Equal(string.Empty, ip);
-    }
-
-    // ==========================================
-    // Scheme inference
-    // ==========================================
-
-    [Fact]
-    public void GetRealScheme_Cloudflare_AlwaysHttps()
-    {
-        var detector = CreateDetector(mode: "Cloudflare");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Forwarded-Proto"] = "http"  // should be overridden
-        });
-        ctx.Request.Scheme = "http";
-
-        var scheme = detector.GetRealScheme(ctx);
-
-        Assert.Equal("https", scheme);
-    }
-
-    [Fact]
-    public void GetRealScheme_NonCloudflare_ReadsXForwardedProto()
-    {
-        var detector = CreateDetector(mode: "Nginx");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Forwarded-Proto"] = "https"
-        });
-        ctx.Request.Scheme = "http";
-
-        var scheme = detector.GetRealScheme(ctx);
-
-        Assert.Equal("https", scheme);
-    }
-
-    [Fact]
-    public void GetRealScheme_NoHeader_FallsBackToRequestScheme()
-    {
-        var detector = CreateDetector(mode: "Nginx");
-        var ctx = CreateContext();
-        ctx.Request.Scheme = "http";
-
-        var scheme = detector.GetRealScheme(ctx);
-
-        Assert.Equal("http", scheme);
-    }
-
-    [Fact]
-    public void GetRealScheme_XForwardedProtoMultipleValues_TakesFirst()
-    {
-        var detector = CreateDetector(mode: "Generic");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Forwarded-Proto"] = "https, http"
-        });
-
-        var scheme = detector.GetRealScheme(ctx);
-
-        Assert.Equal("https", scheme);
-    }
-
-    [Fact]
-    public void GetRealScheme_XForwardedProto_NormalizedToLowercase()
-    {
-        var detector = CreateDetector(mode: "Generic");
-        var ctx = CreateContext(new Dictionary<string, string>
-        {
-            ["X-Forwarded-Proto"] = "HTTPS"
-        });
-
-        var scheme = detector.GetRealScheme(ctx);
-
-        Assert.Equal("https", scheme);
+        var forwarded = CreateForwardedContext(new Dictionary<string, string> { ["Fastly-Client-IP"] = "198.51.100.10" });
+        Assert.Equal("198.51.100.10", detector.GetRealClientIp(forwarded));
+        Assert.Equal(ProxyTopology.Fastly, detector.DetectedTopology);
     }
 
     // ==========================================
@@ -419,12 +263,12 @@ public class ProxyEnvironmentDetectorTests
         var detector = CreateDetector();
 
         // First request - Cloudflare
-        var ctx1 = CreateContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.1.1.1" });
+        var ctx1 = CreateForwardedContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.1.1.1" });
         _ = detector.GetRealClientIp(ctx1);
         Assert.Equal(ProxyTopology.Cloudflare, detector.DetectedTopology);
 
         // Second request - no CF headers (simulates a different client hitting the same instance)
-        var ctx2 = CreateContext(new Dictionary<string, string> { ["X-Forwarded-For"] = "2.2.2.2" });
+        var ctx2 = CreateForwardedContext(new Dictionary<string, string> { ["X-Forwarded-For"] = "2.2.2.2" });
         _ = detector.GetRealClientIp(ctx2);
 
         // Topology should NOT change - it was cached from first request
@@ -447,7 +291,7 @@ public class ProxyEnvironmentDetectorTests
     public async Task DetectedTopology_ConcurrentFirstRequests_TopologySetExactlyOnce()
     {
         var detector = CreateDetector();
-        var ctx = CreateContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.1.1.1" });
+        var ctx = CreateForwardedContext(new Dictionary<string, string> { ["CF-Connecting-IP"] = "1.1.1.1" });
 
         // Simulate many concurrent first requests
         var tasks = Enumerable.Range(0, 50)
