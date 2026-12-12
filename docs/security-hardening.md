@@ -32,13 +32,9 @@ The tunnel client and health probe disable redirects and validate the IP address
 
 ## Public GitHub repository
 
-The repository remains public. The default branch requires an approved PR, a passing `reviewed-ci` status from GitHub Actions, and resolved review conversations. Force pushes and deletion are blocked for the default branch. Published tags cannot be moved or deleted. The production environment accepts `main` and `allbot-v*` tags.
+The repository remains public with GitHub Actions disabled. The default branch requires a pull request, resolved review conversations, and a passing `reviewed-ci` status from the StyloBot Reviewed CI GitHub App. Force pushes and deletion are blocked for the default branch. Published tags cannot be moved or deleted.
 
-Repository Actions policies block push events and limit manual dispatch to the current administrator and `.github/workflows/ci.yml`. The workflow must be dispatched from `main` after an administrator approves the PR in GitHub. It verifies the approval is for the current head SHA before any job checks out PR code. Build jobs have read-only tokens and do not share a dependency cache. A separate job rechecks the approval and SHA before publishing the required status.
-
-Once the workflow is installed and Actions is enabled, an administrator can dispatch an approved PR with `gh workflow run ci.yml --repo scottgal/stylobot --ref main -f pull_request=123`.
-
-Actions is paused on GitHub until the reviewed CI workflow is installed on protected `main`. This also pauses the existing release workflows. The repository currently has one administrator, and GitHub prevents authors from approving their own PRs.
+The owner approves the current PR head by dispatching the [CI workflow](../.github/workflows/README_RELEASES.md#release-approval) from a separate private repository with the PR number and full reviewed commit SHA. The workflow checks the PR state, target branch and head before executing any PR code. It checks the head again before setting the status through a credential restricted to commit statuses on this repository. Build jobs run separately from that credential.
 
 ## Dependencies
 

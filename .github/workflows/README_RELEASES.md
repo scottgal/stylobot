@@ -2,13 +2,14 @@
 
 ## Release approval
 
-GitHub Actions is paused while the administrator-reviewed CI workflow is installed on protected `main`. The repository remains public. The Actions policies block push-triggered workflows and currently permit only an administrator to dispatch [reviewed CI](ci.yml).
-
-The CI workflow verifies an eligible administrator approval for the current PR head before any job checks out PR code. A new commit requires a fresh approval. After a qualifying approval, the administrator dispatches the workflow from `main` with the PR number.
+GitHub Actions is disabled in this public repository. The owner reviews the PR and dispatches the workflow from the private CI repository's `main` with the pull request number and full reviewed commit SHA. The dispatch records the owner's approval. Every new commit requires a fresh dispatch.
 
 ```bash
-gh workflow run ci.yml --repo scottgal/stylobot --ref main -f pull_request=123
+gh workflow run reviewed-pr.yml --repo scottgal/stylobot-ci --ref main \
+  -f pull_request=123 -f approved_head=FULL_SHA
 ```
+
+The workflow verifies the approved SHA before checking out PR code and reports the required `reviewed-ci` status for that commit.
 
 Publication requires an approved source commit on protected `main` and a release execution path authorized under the repository Actions policy. A version tag identifies an immutable release. Pushing a tag does not start a release under the current policy.
 
