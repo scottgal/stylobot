@@ -571,7 +571,7 @@ public sealed class ViewComponentFromResultTests
         var httpContext = new DefaultHttpContext();
         httpContext.Items["sb.dashboard.pageresult"] = DashboardPageResult.Warming;
 
-        var vc = new SbTopBotsViewComponent(new ThrowingEventStore(), DefaultOptions());
+        var vc = new SbTopBotsViewComponent(new ThrowingEventStore(), Options.Create(new StyloBotDashboardOptions { BasePath = "/stylobot", EnablePushUpdates = true }));
         SetHttpContext(vc, httpContext);
 
         var result = await vc.InvokeAsync() as ViewViewComponentResult;
@@ -696,7 +696,7 @@ public sealed class ViewComponentFromResultTests
         var httpContext = new DefaultHttpContext();
         httpContext.Items["sb.dashboard.pageresult"] = DashboardPageResult.Warming;
 
-        var vc = new SbVisitorListViewComponent(new ThrowingEventStore(), DefaultOptions());
+        var vc = new SbVisitorListViewComponent(new ThrowingEventStore(), Options.Create(new StyloBotDashboardOptions { BasePath = "/stylobot", EnablePushUpdates = true }));
         SetHttpContext(vc, httpContext);
 
         var result = await vc.InvokeAsync() as ViewViewComponentResult;
