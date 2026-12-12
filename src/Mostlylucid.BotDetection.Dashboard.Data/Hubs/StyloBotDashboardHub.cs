@@ -38,10 +38,10 @@ public class StyloBotDashboardHub : Hub<IStyloBotDashboardHub>
     public override async Task OnConnectedAsync()
     {
         var httpContext = Context.GetHttpContext();
-        if (httpContext != null && !await IsAuthorizedAsync(httpContext, _options, _environment))
+        if (httpContext is null || !await IsAuthorizedAsync(httpContext, _options, _environment))
         {
             _logger.LogWarning("SignalR connection rejected for {IP} - dashboard auth failed",
-                httpContext.Connection.RemoteIpAddress);
+                httpContext?.Connection.RemoteIpAddress);
             Context.Abort();
             return;
         }
@@ -60,24 +60,7 @@ public class StyloBotDashboardHub : Hub<IStyloBotDashboardHub>
         IWebHostEnvironment environment)
     {
         if (options.RequireAuthentication)
-        {
-            var authentication = context.RequestServices?.GetService(typeof(IAuthenticationService))
-                as IAuthenticationService;
-            if (authentication is null) return false;
-
-            AuthenticateResult result;
-            try
-            {
-                result = await authentication.AuthenticateAsync(context, scheme: null);
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
-            if (result?.Principal != null)
-                context.User = result.Principal;
-            return context.User.Identity?.IsAuthenticated == true;
-        }
+            return await DashboardOperatorAuthorization.AuthorizeAsync(context, options);
 
         // FOSS config-credential login (DashboardAuthMode.Login + StyloBot:Dashboard:Auth:*,
         // as produced by `stylobot dashboard hash-password`).

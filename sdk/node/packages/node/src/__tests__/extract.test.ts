@@ -31,9 +31,12 @@ describe('extractDetectRequest', () => {
     assert.equal(result.remoteIp, '10.0.0.1');
   });
 
-  it('falls back to x-forwarded-for', () => {
-    const result = extractDetectRequest(mockReq({ headers: { 'x-forwarded-for': '203.0.113.42, 10.0.0.1' } }));
-    assert.equal(result.remoteIp, '203.0.113.42');
+  it('uses socket metadata when the framework has no trusted proxy result', () => {
+    const result = extractDetectRequest(mockReq({ headers: {
+      'x-forwarded-for': '203.0.113.42, 10.0.0.1', 'x-forwarded-proto': 'https',
+    } }));
+    assert.equal(result.remoteIp, '192.168.1.1');
+    assert.equal(result.protocol, 'http');
   });
 
   it('falls back to socket remoteAddress', () => {

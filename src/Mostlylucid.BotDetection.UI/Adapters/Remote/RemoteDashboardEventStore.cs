@@ -292,6 +292,8 @@ internal sealed class RemoteDashboardEventStore : IDashboardEventStore
     public Task<List<ThreatEntry>> GetThreatsAsync(int count = 20, DateTime? startTime = null, DateTime? endTime = null, IReadOnlyList<string>? domains = null)
     {
         var query = BuildRangedQuery("/api/v1/threats", count, startTime, endTime);
+        var sep = '&';
+        query += AppendDomainQuery(domains, ref sep);
         return GetOrFetchAsync(query, async () =>
         {
             var list = await _api.GetEnvelopeAsync<List<ThreatEntry>>(query);

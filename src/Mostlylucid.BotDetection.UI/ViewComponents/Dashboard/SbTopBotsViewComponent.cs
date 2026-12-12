@@ -40,11 +40,9 @@ public class SbTopBotsViewComponent(
         // to the existing self-fetch so VCs rendered on non-composer pages still work.
         var pageResult = HttpContext?.Items["sb.dashboard.pageresult"] as DashboardPageResult;
 
-        // A genuine cold miss (no snapshot has EVER been composed for this envelope) --
-        // render the warming placeholder instead of falling through to a live store call.
-        // Distinct from "pageResult present but BotAggregate null" (composer ran but this
-        // page's manifest didn't request BotAggregate), which still self-fetches below.
-        if (pageResult is { IsWarming: true })
+        // SignalR clients can receive a warming fragment. Static pages read the
+        // source on first render when the background bundle has not landed.
+        if (options.Value.EnablePushUpdates && pageResult is { IsWarming: true })
         {
             return View(new TopBotsListModel
             {

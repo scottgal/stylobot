@@ -59,10 +59,6 @@ if (isRemote)
         dashboard.BasePath = "/stylobot";
     });
 
-    // Live invalidation relay - opens a SignalR client connection to the gateway's
-    // /api/v1/hub and forwards beacons into the local hub so the browser refreshes
-    // on detection events. No-op when Source:Live:Type != SignalR.
-    builder.Services.AddHostedService<SignalRBeaconRelay>();
 }
 else
 {
@@ -92,7 +88,10 @@ else
     });
 }
 
+builder.Services.AddStyloBotTrustedForwardedHeaders(builder.Configuration);
+
 var app = builder.Build();
+app.UseStyloBotTrustedForwardedHeaders();
 
 app.UseStaticFiles();
 app.UseRouting();
@@ -111,7 +110,11 @@ else
 }
 
 app.UseAuthorization();
-if (isRemote) app.MapStyloBotDashboardPages();
+if (isRemote)
+{
+    app.MapStyloBotDashboardPages();
+    app.MapStyloBotDashboardIdentity();
+}
 
 PrintDashboardBanner(app, isRemote);
 

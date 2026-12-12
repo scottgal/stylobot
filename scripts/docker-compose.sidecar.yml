@@ -25,7 +25,7 @@ services:
       # Reachable across the Compose network -> bind all interfaces + require a key.
       STYLOBOT_BIND: "any"
       # API key: 'app' is the (non-secret) id; the value is the secret callers present.
-      BotDetection__ApiKeys__app__Key: "${STYLOBOT_API_KEY:-changeme}"
+      BotDetection__ApiKeys__app__Key: "${STYLOBOT_API_KEY:?Set STYLOBOT_API_KEY to a unique secret}"
       BotDetection__ApiKeys__app__Name: "app"
       BotDetection__BotThreshold: "0.7"
       BotDetection__DefaultActionPolicyName: "logonly"
@@ -55,7 +55,7 @@ services:
       STYLOBOT_GRPC_URL: "http://stylobot-sidecar:5090"
       # REST endpoint (for SDKs/languages without gRPC)
       STYLOBOT_API_URL: "http://stylobot-sidecar:5091"
-      STYLOBOT_API_KEY: "${STYLOBOT_API_KEY:-changeme}"
+      STYLOBOT_API_KEY: "${STYLOBOT_API_KEY:?Set STYLOBOT_API_KEY to a unique secret}"
 
 volumes:
   stylobot-data:

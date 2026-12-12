@@ -41,7 +41,17 @@ public static class StyloBotApiExtensions
         services.AddAuthorizationBuilder()
             .AddPolicy(ApiKeyAuthenticationHandler.SchemeName, policy =>
                 policy.AddAuthenticationSchemes(ApiKeyAuthenticationHandler.SchemeName)
-                      .RequireAuthenticatedUser());
+                      .RequireAuthenticatedUser())
+            .AddPolicy(LlmNodeControllerEndpoints.ManagementPolicy, policy =>
+                policy.AddAuthenticationSchemes(ApiKeyAuthenticationHandler.SchemeName)
+                      .RequireAuthenticatedUser()
+                      .RequireAssertion(authorization => authorization.Resource is Microsoft.AspNetCore.Http.HttpContext http
+                          && http.Items[Mostlylucid.BotDetection.Middleware.ApiKeyContextMiddleware.ContextItemKey]
+                              is Mostlylucid.BotDetection.Models.ApiKeyContext { AllowLlmNodeManagement: true }));
+
+        services.AddHttpClient(LlmNodeControllerEndpoints.HealthClient, client =>
+            client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(LlmEndpointUrlValidator.CreateHttpHandler);
 
         if (options.EnableOpenApi)
         {

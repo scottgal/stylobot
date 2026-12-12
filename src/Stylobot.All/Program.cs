@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.HttpOverrides;
 using Mostlylucid.BotDetection.Api;
 using Mostlylucid.BotDetection.Extensions;
 using Mostlylucid.BotDetection.UI.Extensions;
@@ -55,17 +54,11 @@ builder.Services.AddStyloBotApi(options =>
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"));
 
-// Trust X-Forwarded-* from immediate upstream when running behind another proxy.
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddStyloBotTrustedForwardedHeaders(builder.Configuration);
 
 var app = builder.Build();
 
-app.UseForwardedHeaders();
+app.UseStyloBotTrustedForwardedHeaders();
 app.UseRouting();
 app.UseStyloBot();
 app.UseStyloBotResponseHeaders();

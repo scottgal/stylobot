@@ -31,6 +31,28 @@ public sealed class DashboardContentCacheTests
         => new(compose, () => currentTick, Options.Create(new DashboardMaterializerOptions()));
 
     [Fact]
+    public async Task Request_render_composes_a_cold_page_and_reuses_it_until_the_next_interval()
+    {
+        var composes = 0;
+        long tick = 5;
+        await using var cache = new DashboardContentCache(
+            (_, _, _) => { composes++; return Task.FromResult(Result()); },
+            () => tick, Options.Create(new DashboardMaterializerOptions()), signals: null, renderOnRequest: true);
+        var window = Window();
+
+        var first = await cache.GetCurrentAsync(Traffic, window, default);
+        var second = await cache.GetCurrentAsync(Traffic, window, default);
+        tick++;
+        var refreshed = await cache.GetCurrentAsync(Traffic, window, default);
+
+        Assert.False(first.IsWarming);
+        Assert.Same(first, second);
+        Assert.NotSame(first, refreshed);
+        Assert.Equal(2, composes);
+        Assert.Empty(cache.LiveEnvelopes());
+    }
+
+    [Fact]
     public async Task WarmAsync_composes_once_then_GetAsync_serves_cached_without_composing_again()
     {
         // Structural fix (measure-gate incident, §8): the request path (GetAsync/GetCurrentAsync)

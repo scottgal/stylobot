@@ -754,16 +754,13 @@ public static class DetectionLedgerExtensions
     {
         var fromSignal = signals.TryGetValue(SignalKeys.IdentityDisplayName, out var v)
             ? v as string : null;
-        if (!string.IsNullOrEmpty(fromSignal)) return fromSignal;
-        if (!string.IsNullOrEmpty(fallback)) return fallback;
-        // Compose from UA signals so humans get "Chrome 124 / Windows" instead of a
-        // signature hash when the Identity layer is disabled or hasn't allocated yet.
-        // rawUserAgent is the sink-resolved ua.raw: the composer's ua.family / ua.os /
-        // ua.raw inputs are ALSO sink-only and absent from the signals dict in
-        // production, so without threading the raw UA here Compose has nothing to parse
-        // and every human browser resolved to "Unknown" (same root cause as the catalog
-        // bot name). Passing it lets Compose parse the UA (family/os) and self-rescue.
-        return Services.FingerprintNameComposer.Compose(signals, userAgent: rawUserAgent);
+        if (!Services.FingerprintNameComposer.IsFallback(fromSignal)) return fromSignal;
+        if (!Services.FingerprintNameComposer.IsFallback(fallback)) return fallback;
+
+        var composed = Services.FingerprintNameComposer.Compose(signals, userAgent: rawUserAgent);
+        return !Services.FingerprintNameComposer.IsFallback(composed)
+            ? composed
+            : fromSignal ?? fallback ?? composed;
     }
 
     private static (double ThreatScore, ThreatBand Band) ExtractThreatScore(

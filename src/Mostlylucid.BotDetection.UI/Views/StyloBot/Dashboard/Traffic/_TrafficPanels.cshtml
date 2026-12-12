@@ -100,7 +100,7 @@
     else
     {
         <sb-widget width="third" height="tall" heading="By country"
-                   warming-when="@(Model.Countries.Count == 0)"
+                   warming-when="@(Model.IsWarming && Model.Countries.Count == 0)"
                    warming-text="Generating…">
             <vc:sb-chartlet model="countryChart" />
         </sb-widget>
@@ -146,7 +146,7 @@
     else
     {
         <sb-widget width="third" height="tall" heading="By bot type"
-                   warming-when="@(Model.BotTypes.Count == 0)"
+                   warming-when="@(Model.IsWarming && Model.BotTypes.Count == 0)"
                    warming-text="Generating…">
             <vc:sb-chartlet model="botTypeChart" />
         </sb-widget>

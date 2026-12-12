@@ -14,7 +14,7 @@
 # buildx targets the native arch under QEMU per platform - cross-compile AOT
 # from x64 to arm64 would need a second toolchain (gcc-aarch64-linux-gnu,
 # arm64 zlib, lld) and is brittle.
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG VERSION=0.0.0
 WORKDIR /src
 # protobuf-compiler is the workaround for Grpc.Tools 2.80.0's bundled linux_arm64
@@ -34,7 +34,7 @@ RUN dotnet publish src/Mostlylucid.BotDetection.Sidecar/Mostlylucid.BotDetection
 # --- runtime -----------------------------------------------------------------
 # runtime-deps carries the native dependencies a self-contained .NET app needs
 # without the managed runtime (which is bundled into the single file).
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0 AS final
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0 AS final
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \
  && rm -rf /var/lib/apt/lists/* \

@@ -1047,7 +1047,10 @@ public sealed class SbPolicyStackTests : IAsyncDisposable
             HttpContext = new DefaultHttpContext()
         };
         var tag = new Mostlylucid.BotDetection.UI.TagHelpers.SbLiveUpdatesTagHelper(
-            httpAccessor, options: null);
+            httpAccessor, new Mostlylucid.BotDetection.UI.Configuration.StyloBotDashboardOptions
+            {
+                EnablePushUpdates = true
+            });
         var context = new Microsoft.AspNetCore.Razor.TagHelpers.TagHelperContext(
             tagName: "sb-live-updates",
             allAttributes: new Microsoft.AspNetCore.Razor.TagHelpers.TagHelperAttributeList(),

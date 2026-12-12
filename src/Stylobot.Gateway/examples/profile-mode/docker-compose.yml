@@ -9,7 +9,7 @@ services:
       - GATEWAY_PROFILE_CHANNEL_CAPACITY=10000
       - GATEWAY_PROFILE_CONCURRENCY=2
       - ADMIN_SECRET=${ADMIN_SECRET}
-      - TRUST_ALL_FORWARDED_PROXIES=true
+      - KNOWN_PROXIES=${KNOWN_PROXIES:-}
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs

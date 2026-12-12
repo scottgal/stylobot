@@ -7,6 +7,9 @@ namespace Mostlylucid.BotDetection.UI.Dashboard.Materialization;
 /// </summary>
 public sealed class DashboardMaterializerOptions
 {
+    /// <summary>Duration of a cache interval when dashboard pages compose on request.</summary>
+    public int RequestCacheSeconds { get; set; } = 10;
+
     /// <summary>Max distinct (envelope, tick) entries the content cache holds before importance-scored eviction.</summary>
     // 2048 (2026-08-14): the atom holds per-(envelope, tick) entries — the pinned wave
     // writes ~30 entries per tick, so the 64-cap's retention cleanup evicted each

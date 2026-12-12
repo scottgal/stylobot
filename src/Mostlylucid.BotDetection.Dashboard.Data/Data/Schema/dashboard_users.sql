@@ -30,6 +30,11 @@ CREATE TABLE IF NOT EXISTS dashboard_users (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_norm_username ON dashboard_users(normalized_username);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_norm_email ON dashboard_users(normalized_email);
 
+CREATE TABLE IF NOT EXISTS dashboard_bootstrap_operator (
+    slot INTEGER PRIMARY KEY CHECK (slot = 1),
+    user_id TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS dashboard_api_keys (
     id TEXT PRIMARY KEY,
     key_hash TEXT NOT NULL UNIQUE,

@@ -62,4 +62,15 @@ public class PredicateParserTests
         Assert.NotNull(ast);
         Assert.Equal("Mozilla/5.0", ast!.Value);
     }
+
+    [Fact]
+    public void Parser_rejects_expressions_beyond_the_complexity_budget()
+    {
+        var grouped = new string('(', 33) + "score = 1" + new string(')', 33);
+        Assert.Contains("nesting limit", Assert.Throws<PredicateParseException>(() => PredicateParser.Parse(grouped)).Message);
+        var repeated = string.Join(" or ", Enumerable.Repeat("score = 1", 540));
+        Assert.Contains("token limit", Assert.Throws<PredicateParseException>(() => PredicateParser.Parse(repeated)).Message);
+        var oversized = new string(' ', PredicateParser.MaxInputLength + 1);
+        Assert.Contains("input limit", Assert.Throws<PredicateParseException>(() => PredicateParser.Parse(oversized)).Message);
+    }
 }

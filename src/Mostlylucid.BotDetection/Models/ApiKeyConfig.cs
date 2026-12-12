@@ -148,6 +148,12 @@ public class ApiKeyConfig
     /// </summary>
     public bool AllowImpersonation { get; set; }
 
+    /// <summary>Allows this key to manage LLM tunnel nodes, subject to its path restrictions.</summary>
+    public bool AllowLlmNodeManagement { get; set; }
+
+    /// <summary>Allows dashboard operator mutations, subject to this key's path restrictions.</summary>
+    public bool AllowDashboardWrites { get; set; }
+
     /// <summary>
     ///     When true, requests authenticated with this key produce NO learning
     ///     side-effects: the reputation cache is not updated, Markov transitions
@@ -198,6 +204,12 @@ public sealed record ApiKeyContext
     ///     <see cref="BoundIdentity"/>) to reproduce a specific user's fingerprint scoring.
     /// </summary>
     public bool AllowImpersonation { get; init; }
+
+    /// <summary>Whether this key has the LLM node management capability.</summary>
+    public bool AllowLlmNodeManagement { get; init; }
+
+    /// <summary>Whether this key has the dashboard write capability.</summary>
+    public bool AllowDashboardWrites { get; init; }
 
     /// <summary>
     ///     Mirrors <see cref="ApiKeyConfig.BoundIdentity"/>: the default impersonation target

@@ -204,7 +204,7 @@ public sealed class TrafficController : Controller
         // warms OTHER envelopes is just LATE for this one — it keeps the honest
         // loading state + the swap region's bounded retry, and the beacon fills it.
         if (page is { IsWarming: true }
-            && _coordinator is { HasWarmedSuccessfully: false })
+            && _coordinator?.HasWarmedSuccessfully != true)
         {
             DashboardWarmingSignal.MarkDegraded(HttpContext);
         }

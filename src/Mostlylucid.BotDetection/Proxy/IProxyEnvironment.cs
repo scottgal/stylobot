@@ -20,7 +20,7 @@ public interface IProxyEnvironment
 
     /// <summary>
     /// Returns the real request scheme (http/https) for this request.
-    /// Cloudflare always implies HTTPS. Others fall back to X-Forwarded-Proto.
+    /// The default implementation uses the host's trusted forwarding result.
     /// </summary>
     string GetRealScheme(HttpContext httpContext);
 }

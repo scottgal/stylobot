@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Mostlylucid.BotDetection.UI.Configuration;
 using Mostlylucid.BotDetection.UI.Controllers;
 using Mostlylucid.BotDetection.UI.Dashboard;
 using Mostlylucid.BotDetection.UI.Dashboard.Composition;
@@ -93,16 +94,14 @@ public sealed class VisitorsControllerWindowTests
         Assert.Equal(20, captured.BucketMinutes);
     }
 
-    [Fact]
-    public async Task Index_waits_for_the_first_paint_stash_on_a_pinned_window()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Index_waits_for_the_pinned_cache_only_with_push_updates_enabled(bool enablePushUpdates)
     {
-        // The cold first-load 0 on the visitors counters strip (operator directive
-        // 2026-08-12: pages NEVER load with empty data): a Warming envelope for the
-        // PINNED default view holds the paint until the stash lands.
         var cache = new Mock<IDashboardContentCache>();
         cache.SetupSequence(c => c.GetCurrentAsync(
                 It.IsAny<DashboardPageManifest>(), It.IsAny<DashboardPageWindow>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(DashboardPageResult.Warming)
             .ReturnsAsync(DashboardPageResult.Warming)
             .ReturnsAsync(new DashboardPageResult(new DashboardDatasetBundle(
                 Summary: null, TimeBuckets: null,
@@ -113,7 +112,8 @@ public sealed class VisitorsControllerWindowTests
             new Mock<IDashboardEventStore>().Object,
             cache.Object,
             new DefaultDashboardPageManifestSource(),
-            Options.Create(new DashboardLayoutOptions { V2Enabled = true, DefaultTimeWindowMinutes = 1440 }))
+            Options.Create(new DashboardLayoutOptions { V2Enabled = true, DefaultTimeWindowMinutes = 1440 }),
+            dashboardOpts: Options.Create(new StyloBotDashboardOptions { EnablePushUpdates = enablePushUpdates }))
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };
@@ -124,7 +124,8 @@ public sealed class VisitorsControllerWindowTests
 
         cache.Verify(c => c.GetCurrentAsync(
             It.IsAny<DashboardPageManifest>(), It.IsAny<DashboardPageWindow>(), It.IsAny<CancellationToken>()),
-            Times.AtLeast(3));
-        Assert.False(((DashboardPageResult)controller.HttpContext.Items["sb.dashboard.pageresult"]!).IsWarming);
+            Times.Exactly(enablePushUpdates ? 2 : 1));
+        var page = Assert.IsType<DashboardPageResult>(controller.HttpContext.Items["sb.dashboard.pageresult"]);
+        Assert.Equal(!enablePushUpdates, page.IsWarming);
     }
 }

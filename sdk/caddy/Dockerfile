@@ -1,15 +1,16 @@
 # syntax=docker/dockerfile:1
 
 # Stage 1: build Caddy with the stylobot module
-FROM caddy:builder AS builder
+FROM caddy:2.11.9-builder AS builder
 
-ARG MODULE_VERSION=latest
+ARG MODULE_VERSION
+ENV GOTOOLCHAIN=go1.26.12
 
-RUN xcaddy build \
-    --with github.com/scottgal/caddy-stylobot@${MODULE_VERSION}
+RUN test -n "${MODULE_VERSION}" && xcaddy build v2.11.9 \
+    --with "github.com/scottgal/caddy-stylobot@${MODULE_VERSION}"
 
 # Stage 2: minimal runtime image
-FROM caddy:latest
+FROM caddy:2.11.9
 
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 

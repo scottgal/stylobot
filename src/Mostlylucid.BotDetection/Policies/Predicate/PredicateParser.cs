@@ -39,13 +39,19 @@ namespace Mostlylucid.BotDetection.Policies.Predicate;
 /// </summary>
 public static class PredicateParser
 {
+    public const int MaxInputLength = 16_384;
+    private const int MaxNesting = 32;
+    private const int MaxTokens = 2_048;
+
     public static Predicate Parse(string input)
     {
+        if (input?.Length > MaxInputLength)
+            throw new PredicateParseException("expression exceeds the input limit", MaxInputLength);
         if (string.IsNullOrWhiteSpace(input))
             throw new PredicateParseException("input is empty", 0);
 
         var lexer = new Lexer(input);
-        var result = ParseOr(lexer);
+        var result = ParseOr(lexer, depth: 0);
 
         var tail = lexer.Peek();
         if (tail.Kind != TokenKind.End)
@@ -54,29 +60,29 @@ public static class PredicateParser
         return result;
     }
 
-    private static Predicate ParseOr(Lexer lexer)
+    private static Predicate ParseOr(Lexer lexer, int depth)
     {
-        var left = ParseAnd(lexer);
+        var left = ParseAnd(lexer, depth);
         var children = new List<Predicate> { left };
 
         while (lexer.Peek() is { Kind: TokenKind.Keyword, Text: "or" })
         {
             lexer.Next();
-            children.Add(ParseAnd(lexer));
+            children.Add(ParseAnd(lexer, depth));
         }
 
         return children.Count == 1 ? children[0] : new Predicate.Or(children.ToArray());
     }
 
-    private static Predicate ParseAnd(Lexer lexer)
+    private static Predicate ParseAnd(Lexer lexer, int depth)
     {
-        var left = ParseSustainUnit(lexer);
+        var left = ParseSustainUnit(lexer, depth);
         var children = new List<Predicate> { left };
 
         while (lexer.Peek() is { Kind: TokenKind.Keyword, Text: "and" })
         {
             lexer.Next();
-            children.Add(ParseSustainUnit(lexer));
+            children.Add(ParseSustainUnit(lexer, depth));
         }
 
         return children.Count == 1 ? children[0] : new Predicate.And(children.ToArray());
@@ -90,9 +96,9 @@ public static class PredicateParser
     ///     hands it to <see cref="DurationParser.TryParse" />, and wraps the
     ///     atom in a <see cref="Predicate.Sustain" /> node.
     /// </summary>
-    private static Predicate ParseSustainUnit(Lexer lexer)
+    private static Predicate ParseSustainUnit(Lexer lexer, int depth)
     {
-        var inner = ParseAtom(lexer);
+        var inner = ParseAtom(lexer, depth);
 
         var peek = lexer.Peek();
         if (peek is not { Kind: TokenKind.Keyword, Text: "for" }) return inner;
@@ -114,14 +120,16 @@ public static class PredicateParser
         return new Predicate.Sustain(inner, duration);
     }
 
-    private static Predicate ParseAtom(Lexer lexer)
+    private static Predicate ParseAtom(Lexer lexer, int depth)
     {
         var peek = lexer.Peek();
 
         if (peek.Kind == TokenKind.LParen)
         {
+            if (depth >= MaxNesting)
+                throw new PredicateParseException("expression exceeds the nesting limit", peek.Position);
             lexer.Next();
-            var inner = ParseOr(lexer);
+            var inner = ParseOr(lexer, depth + 1);
             var close = lexer.Next();
             if (close.Kind != TokenKind.RParen)
                 throw new PredicateParseException("expected ')' to close group", close.Position);
@@ -282,6 +290,7 @@ public static class PredicateParser
 
         private readonly string _src;
         private int _pos;
+        private int _tokenCount;
         private Token? _peek;
 
         public Lexer(string src) { _src = src; }
@@ -320,6 +329,8 @@ public static class PredicateParser
             while (_pos < _src.Length && char.IsWhiteSpace(_src[_pos])) _pos++;
 
             if (_pos >= _src.Length) return new Token(TokenKind.End, string.Empty, _pos);
+            if (++_tokenCount > MaxTokens)
+                throw new PredicateParseException("expression exceeds the token limit", _pos);
 
             var start = _pos;
             var ch = _src[_pos];
