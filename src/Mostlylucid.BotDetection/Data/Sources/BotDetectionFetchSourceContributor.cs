@@ -87,8 +87,11 @@ internal sealed class BotDetectionFetchSourceContributor : IFetchSourceContribut
             yield return ThreatIntelSource("TorExit", "Tor Exit Node List", torExit, ti.TorExit.Url, ti.TorExit.Enabled,
                 $"{ti.TorExit.RefreshMinutes}min, via ThreatIntelRefreshService", TimeSpan.FromMinutes(ti.TorExit.RefreshMinutes));
         if (manifest.TryGetValue("SpamhausDrop", out var spamhaus))
-            yield return ThreatIntelSource("SpamhausDrop", "Spamhaus DROP/EDROP", spamhaus, ti.SpamhausDrop.Url, ti.SpamhausDrop.Enabled,
+            yield return ThreatIntelSource("SpamhausDrop", "Spamhaus DROP", spamhaus, ti.SpamhausDrop.Url, ti.SpamhausDrop.Enabled,
                 $"{ti.SpamhausDrop.RefreshHours}h, via ThreatIntelRefreshService", TimeSpan.FromHours(ti.SpamhausDrop.RefreshHours));
+        if (manifest.TryGetValue("NetApi", out var netApi))
+            yield return ThreatIntelSource("NetApi", "NetAPI honeypot observations", netApi, ti.NetApi.Url, ti.NetApi.Enabled,
+                $"{ti.NetApi.RefreshHours}h, via ThreatIntelRefreshService", TimeSpan.FromHours(ti.NetApi.RefreshHours));
         if (manifest.TryGetValue("CloudRangesFastly", out var fastly))
             yield return ThreatIntelSource("CloudRangesFastly", "Fastly Public IP List", fastly, ti.CloudRanges.Fastly.Url, ti.CloudRanges.Fastly.Enabled,
                 $"{ti.CloudRanges.RefreshHours}h, via ThreatIntelRefreshService", TimeSpan.FromHours(ti.CloudRanges.RefreshHours));

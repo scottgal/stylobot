@@ -1,0 +1,8 @@
+id: NetApi
+url: "https://netapi.com/api2/netapi-compromised-ips.txt"
+enabled: false
+format: text
+purpose: >-
+  NetAPI publishes IPv4 addresses recently observed by its honeypot sensors.
+  Opt in to use the feed as reputation evidence.
+licence: "NetAPI Compromised IPs, CC BY 4.0, https://netapi.com/compromised-ips/"
