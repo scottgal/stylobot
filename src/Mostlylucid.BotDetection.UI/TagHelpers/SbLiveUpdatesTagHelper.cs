@@ -1,4 +1,6 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 using Mostlylucid.BotDetection.UI.Configuration;
 
@@ -56,9 +58,9 @@ public class SbLiveUpdatesTagHelper : TagHelper
     private static readonly string AssetVersion =
         typeof(SbLiveUpdatesTagHelper).Assembly.ManifestModule.ModuleVersionId.ToString("N").Substring(0, 12);
 
-    private readonly IHttpContextAccessor _httpContextAccessor;
+    private readonly IHttpContextAccessor? _httpContextAccessor;
     public SbLiveUpdatesTagHelper(
-        IHttpContextAccessor httpContextAccessor,
+        IHttpContextAccessor? httpContextAccessor = null,
         StyloBotDashboardOptions? options = null)
     {
         _httpContextAccessor = httpContextAccessor;
@@ -66,6 +68,8 @@ public class SbLiveUpdatesTagHelper : TagHelper
     }
 
     private readonly StyloBotDashboardOptions? _options;
+
+    [ViewContext] [HtmlAttributeNotBound] public ViewContext? ViewContext { get; set; }
 
     /// <summary>Override the SignalR hub URL. Defaults to the configured HubPath.</summary>
     [HtmlAttributeName("hub-url")]
@@ -122,7 +126,7 @@ public class SbLiveUpdatesTagHelper : TagHelper
     public override void Process(TagHelperContext context, TagHelperOutput output)
     {
         var pushEnabled = _options?.EnablePushUpdates ?? false;
-        var httpContext = _httpContextAccessor.HttpContext;
+        var httpContext = _httpContextAccessor?.HttpContext ?? ViewContext?.HttpContext;
         output.TagName = null;
 
         if (RefreshControls && !pushEnabled && httpContext is not null &&
@@ -143,7 +147,7 @@ public class SbLiveUpdatesTagHelper : TagHelper
         var hubUrl = HubUrl ?? _options?.HubPath ?? $"{basePath}/hub";
         var cooldownMs = CooldownMs ?? _options?.UserActiveCooldownMs ?? 3000;
         var refreshMs = RefreshInterval * 1000;
-        var nonce = _httpContextAccessor.HttpContext?.Items["CspNonce"]?.ToString();
+        var nonce = httpContext?.Items["CspNonce"]?.ToString();
         var nonceAttr = !string.IsNullOrEmpty(nonce) ? $" nonce=\"{nonce}\"" : "";
 
         // Per-request emission guard (P0 2026-08-13, hardened 2026-08-19): the dashboard
@@ -162,9 +166,9 @@ public class SbLiveUpdatesTagHelper : TagHelper
         // interception (period pills fell through to the native POST+302 full reload).
         // Keyed on the request's TraceIdentifier (shared across synthetic contexts),
         // bounded (the entry is removed when the counter exceeds the cap).
-        if (_httpContextAccessor.HttpContext is { } ctx)
+        if (httpContext is not null)
         {
-            var traceId = ctx.TraceIdentifier;
+            var traceId = httpContext.TraceIdentifier;
             if (!string.IsNullOrEmpty(traceId) && !_emittedRequests.TryAdd(traceId, 0))
                 return;
             if (_emittedRequests.Count > MaxTrackedRequests)

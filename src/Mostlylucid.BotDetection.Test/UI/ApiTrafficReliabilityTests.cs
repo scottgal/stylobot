@@ -197,6 +197,7 @@ public sealed class ApiTrafficReliabilityTests : IAsyncDisposable
         using var post = new HttpRequestMessage(HttpMethod.Post, "/proxy/ops/login")
         { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = "admin", ["password"] = "test-password", ["__csrf"] = token }) };
         post.Headers.Add("Cookie", csrfCookie);
+        post.Headers.Add("Origin", client.BaseAddress!.GetLeftPart(UriPartial.Authority));
         var signedIn = await client.SendAsync(post);
         signedIn.StatusCode.Should().Be(HttpStatusCode.Redirect);
         signedIn.Headers.Location!.ToString().Should().Be("/proxy/ops");

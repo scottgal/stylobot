@@ -114,6 +114,7 @@ public sealed class DashboardPriorityRewarmIntegrationTests : IAsyncDisposable
             options.BasePath = "/dashboard";
             options.RequireAuthentication = false;
             options.AllowUnauthenticatedAccess = true;
+            options.EnablePushUpdates = true;
         });
 
         _app = builder.Build();
@@ -173,6 +174,7 @@ public sealed class DashboardPriorityRewarmIntegrationTests : IAsyncDisposable
             options.BasePath = "/dashboard";
             options.RequireAuthentication = false;
             options.AllowUnauthenticatedAccess = true;
+            options.EnablePushUpdates = true;
         });
 
         _app = builder.Build();
