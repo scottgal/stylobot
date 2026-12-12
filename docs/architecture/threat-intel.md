@@ -114,15 +114,18 @@ BotDetection:
     StartupFetchTimeoutSeconds: 60     # per-provider; fail-fast on slow upstream
     StaggerWindowSeconds: 300          # background refreshes spread across this window
     Providers:
-      spamhaus-drop:
+      SpamhausDrop:
         Enabled: false            # offline, but still outbound - opt-in
         Url: https://www.spamhaus.org/drop/drop.txt
-        EdropUrl: https://www.spamhaus.org/drop/edrop.txt   # change to an internal mirror if required
         RefreshHours: 12
-      tor-exit:
+      TorExit:
         Enabled: false
         Url: https://check.torproject.org/torbulkexitlist
         RefreshMinutes: 30
+      NetApi:
+        Enabled: false
+        Url: https://netapi.com/api2/netapi-compromised-ips.txt
+        RefreshHours: 1
       cisa-kev:
         Enabled: false
         Url: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
@@ -179,7 +182,8 @@ Coordinator behaviour when `ThreatIntel:Enabled = false`: the contributor short-
 
 - `IThreatIntelProvider`, `IThreatIntelCoordinator`, `ThreatIntelAtom`
 - `ThreatIntelOfflineProviderBase` + the offline pack:
-  - `SpamhausDropProvider` (DROP + EDROP combined; ~3MB total)
+  - `SpamhausDropProvider` uses DROP, which includes the former EDROP list. Existing explicit `EdropUrl` mirror settings still work. [Spamhaus DROP documentation](https://www.spamhaus.org/faqs/do-not-route-or-peer-drop/)
+  - `NetApiProvider` uses an opt-in IPv4 feed of addresses recently observed by NetAPI honeypots. A match supplies reputation evidence. NetAPI publishes the feed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [NetAPI feed documentation](https://netapi.com/compromised-ips/)
   - `TorExitProvider`
   - `CisaKevProvider`
   - `CloudRangesProvider` (AWS / Azure / GCP / Cloudflare / Fastly aggregated)
@@ -322,10 +326,9 @@ ThreatIntel:
   StartupFetchTimeoutSeconds: 60            # per provider; fail-fast on slow upstream
   StaggerWindowSeconds: 300                 # background refresh spreads across this window
   Providers:
-    spamhaus-drop:
+    SpamhausDrop:
       Enabled: false
       Url: https://www.spamhaus.org/drop/drop.txt
-      EdropUrl: https://www.spamhaus.org/drop/edrop.txt
       RefreshHours: 12
 ```
 

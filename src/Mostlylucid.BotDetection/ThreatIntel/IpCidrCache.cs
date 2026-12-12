@@ -3,13 +3,12 @@ using System.Net;
 namespace Mostlylucid.BotDetection.ThreatIntel;
 
 /// <summary>
-///     In-memory IPv4 + IPv6 CIDR lookup. Stores prefixes as sorted (network, mask)
-///     pairs per family + does a linear scan on read - fine for the ~600-entry feeds
-///     we ship (Spamhaus DROP/EDROP, Tor exit list). Swap to a radix tree if a feed
-///     grows past ~10k entries.
+///     In-memory IPv4 and IPv6 lookup. Exact IPv4 hosts use a hash set.
+///     Network ranges use a per-family scan of network and mask pairs.
 /// </summary>
 internal sealed class IpCidrCache
 {
+    private readonly HashSet<uint> _v4Hosts = [];
     private readonly (uint Network, uint Mask)[] _v4;
     private readonly (UInt128 Network, UInt128 Mask)[] _v6;
 
@@ -25,8 +24,10 @@ internal sealed class IpCidrCache
 
             if (net.BaseAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
             {
-                var (network, mask) = ToV4(net.BaseAddress, net.PrefixLength);
-                v4.Add((network, mask));
+                if (net.PrefixLength == 32)
+                    _v4Hosts.Add(ToUInt32(net.BaseAddress));
+                else
+                    v4.Add(ToV4(net.BaseAddress, net.PrefixLength));
             }
             else if (net.BaseAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
             {
@@ -38,13 +39,14 @@ internal sealed class IpCidrCache
         _v6 = v6.ToArray();
     }
 
-    public int Count => _v4.Length + _v6.Length;
+    public int Count => _v4Hosts.Count + _v4.Length + _v6.Length;
 
     public bool Contains(IPAddress address)
     {
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
         {
             var ip = ToUInt32(address);
+            if (_v4Hosts.Contains(ip)) return true;
             foreach (var (net, mask) in _v4)
                 if ((ip & mask) == net) return true;
             return false;

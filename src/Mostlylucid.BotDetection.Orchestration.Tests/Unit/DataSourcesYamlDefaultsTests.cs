@@ -111,7 +111,7 @@ public class DataSourcesYamlDefaultsTests
     }
 
     [Fact]
-    public void ThreatIntel_providers_seed_from_yaml_including_secondary_url()
+    public void ThreatIntel_providers_seed_from_yaml()
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(BaseConfig()).Build();
         var services = new ServiceCollection();
@@ -121,7 +121,7 @@ public class DataSourcesYamlDefaultsTests
         var options = services.BuildServiceProvider().GetRequiredService<IOptions<BotDetectionOptions>>().Value;
         var providers = options.ThreatIntel.Providers;
 
-        // All four are FOSS-disabled-by-default (opt-in posture); the URLs must still
+        // The providers are FOSS-disabled-by-default (opt-in posture); the URLs must still
         // seed from YAML so an operator flipping Enabled=true gets a working default.
         Assert.False(providers.CisaKev.Enabled);
         Assert.Equal(
@@ -133,7 +133,10 @@ public class DataSourcesYamlDefaultsTests
 
         Assert.False(providers.SpamhausDrop.Enabled);
         Assert.Equal("https://www.spamhaus.org/drop/drop.txt", providers.SpamhausDrop.Url);
-        Assert.Equal("https://www.spamhaus.org/drop/edrop.txt", providers.SpamhausDrop.EdropUrl);
+        Assert.Empty(providers.SpamhausDrop.EdropUrl);
+
+        Assert.False(providers.NetApi.Enabled);
+        Assert.Equal("https://netapi.com/api2/netapi-compromised-ips.txt", providers.NetApi.Url);
 
         Assert.False(providers.CloudRanges.Fastly.Enabled);
         Assert.Equal("https://api.fastly.com/public-ip-list", providers.CloudRanges.Fastly.Url);
@@ -150,9 +153,9 @@ public class DataSourcesYamlDefaultsTests
         var registry = services.BuildServiceProvider().GetRequiredService<IFetchSourceRegistry>();
         var sources = registry.GetDeclarations();
 
-        // 12 DataSources + WellKnownBots + 4 ThreatIntel providers + TlsCorpus + PublicKeyRegistry
+        // 12 DataSources + WellKnownBots + 5 ThreatIntel providers + TlsCorpus + PublicKeyRegistry
         // + 2 list_updates buckets (BotPatternsGroup/DatacenterIpsGroup).
-        Assert.Equal(21, sources.Count);
+        Assert.Equal(22, sources.Count);
         Assert.Equal(sources.Select(s => s.Id).Distinct().Count(), sources.Count);
 
         // Every source must carry a non-empty Purpose - an empty one is exactly the kind of

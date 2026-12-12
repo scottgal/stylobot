@@ -657,7 +657,7 @@ public sealed class BotDetectionModule : IStyloflowWebModule
         });
 
         // Threat intel: IP + CVE lookups feed the detection surface via
-        // ThreatIntelAtom (priority 7, Wave 0). Four offline providers wired
+        // ThreatIntelAtom (priority 7, Wave 0). Offline providers are wired
         // by default; each self-gates on its Enabled flag so the FOSS-default
         // posture (master + all providers off) means zero HTTP + zero cache.
         // Operators opt in per provider under BotDetection:ThreatIntel:*.
@@ -667,6 +667,13 @@ public sealed class BotDetectionModule : IStyloflowWebModule
         // starve the shared handler pool.
         services.AddHttpClient("threatintel").ConfigureHttpClient(c =>
             c.Timeout = TimeSpan.FromSeconds(30));
+        services.AddHttpClient<ThreatIntel.Providers.NetApiProvider>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+            client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
+        });
+        services.AddSingleton<ThreatIntel.IThreatIntelProvider>(sp =>
+            sp.GetRequiredService<ThreatIntel.Providers.NetApiProvider>());
         services.TryAddSingleton<ThreatIntel.Providers.CisaKevProvider>(sp =>
             new ThreatIntel.Providers.CisaKevProvider(
                 sp.GetRequiredService<IHttpClientFactory>().CreateClient("threatintel"),

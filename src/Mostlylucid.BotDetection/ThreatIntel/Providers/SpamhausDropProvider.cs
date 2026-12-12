@@ -5,7 +5,7 @@ using Mostlylucid.BotDetection.Models;
 namespace Mostlylucid.BotDetection.ThreatIntel.Providers;
 
 /// <summary>
-///     Spamhaus DROP + EDROP. Free, low-volume CIDR lists of "allocated but
+///     Spamhaus DROP. Free, low-volume CIDR lists of "allocated but
 ///     criminal" netblocks - perfect signal for "this whole /24 is bad news".
 ///     ~600 entries combined, refreshed every 12h by default.
 ///
@@ -44,7 +44,7 @@ internal sealed class SpamhausDropProvider : ThreatIntelOfflineProviderBase
     }
 
     /// <summary>
-    ///     Spamhaus DROP / EDROP format: one CIDR per line, optional <c>;</c> comment
+    ///     Spamhaus text format: one CIDR per line, optional <c>;</c> comment
     ///     suffix carrying SBL reference (we discard the comment).
     ///     <code>
     ///     192.0.2.0/24 ; SBL12345
@@ -77,8 +77,8 @@ public sealed class SpamhausDropOptions
     /// <summary>DROP list URL. Point at an internal mirror if outbound is restricted.</summary>
     public string Url { get; set; } = "https://www.spamhaus.org/drop/drop.txt";
 
-    /// <summary>EDROP (extended) list URL. Set to empty string to skip EDROP.</summary>
-    public string EdropUrl { get; set; } = "https://www.spamhaus.org/drop/edrop.txt";
+    /// <summary>Optional legacy supplemental list URL for installations with a configured mirror.</summary>
+    public string EdropUrl { get; set; } = "";
 
     /// <summary>How often to refresh both lists. Spamhaus updates daily; 12h is conservative.</summary>
     public double RefreshHours { get; set; } = 12;

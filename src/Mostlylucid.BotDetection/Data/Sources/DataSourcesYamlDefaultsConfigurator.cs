@@ -115,6 +115,13 @@ public sealed class DataSourcesYamlDefaultsConfigurator : IConfigureOptions<BotD
             target.SpamhausDrop.Enabled = spamhaus.Enabled;
         }
 
+        if (manifest.TryGetValue("NetApi", out var netApi))
+        {
+            unmapped.Remove("NetApi");
+            target.NetApi.Url = netApi.Url;
+            target.NetApi.Enabled = netApi.Enabled;
+        }
+
         if (manifest.TryGetValue("CloudRangesFastly", out var fastly))
         {
             unmapped.Remove("CloudRangesFastly");
