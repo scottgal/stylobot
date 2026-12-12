@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
+using System.Security.Claims;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -714,7 +715,9 @@ public static class StyloBotDashboardServiceExtensions
         // per compose) + the tick-driven materializer hosted service. Extracted so it can
         // be resolution-tested in isolation. Non-UI pods (StyloBotDashboardOptions.
         // IsUiGateway=false) keep the cache but skip the tick loop.
-        services.AddDashboardMaterialization(runTickMaterializer: options.IsUiGateway);
+        services.AddDashboardMaterialization(
+            runTickMaterializer: options.IsUiGateway,
+            renderOnRequest: !options.EnablePushUpdates);
 
         // Page manifest source: empty by default; Task 3 adds the traffic manifest.
         // TryAdd so a commercial host that seeds its own manifests keeps them.
@@ -739,7 +742,8 @@ public static class StyloBotDashboardServiceExtensions
         // construction and gates the compute pass on the configured interval.
         // UiHostedSingletonsBootstrap eagerly resolves it at boot so the
         // subscription is live before the first tick.
-        services.AddSingleton<DashboardSummaryBroadcaster>();
+        if (options.EnablePushUpdates)
+            services.AddSingleton<DashboardSummaryBroadcaster>();
         services.AddHostedService<UiHostedSingletonsBootstrap>();
 
         // Live-feed relay: remote-mode hosts (pulling data from a gateway) need to relay
@@ -747,7 +751,7 @@ public static class StyloBotDashboardServiceExtensions
         // Local-mode hosts (detection in-process like the marketing site) don't need this —
         // the materializer broadcasts directly. Register only when remote mode is detected.
         // Self-disables on startup if Live.Type != SignalR.
-        if (services.Any(s => s.ServiceType == typeof(Mostlylucid.BotDetection.UI.Adapters.Remote.DashboardSourceOptions)))
+        if (options.EnablePushUpdates && services.Any(s => s.ServiceType == typeof(Mostlylucid.BotDetection.UI.Adapters.Remote.DashboardSourceOptions)))
         {
             services.AddHostedService<SignalRBeaconRelay>();
         }
@@ -897,19 +901,30 @@ public static class StyloBotDashboardServiceExtensions
         services.TryAddSingleton<IClusterDescriptionCallback, ClusterDescriptionSignalRCallback>();
 
         // Built-in Identity bearer/cookie auth for the dashboard (FOSS tier).
-        // Mounts register/login/refresh endpoints at {BasePath}/auth/*.
+        // Mounts login and account-management endpoints at {BasePath}/auth/*.
         // Commercial OIDC is a separate concern - use AuthorizationFilter instead.
         if (options.RequireAuthentication)
         {
-            services.AddIdentityApiEndpoints<StyloBotUser>()
-                .AddUserStore<StyloBotUserStore>()
-                .AddDefaultTokenProviders();
-
-            // Dev no-op sender: logs tokens to console. Override with AddStyloBotSmtp()
-            // or register your own IEmailSender<StyloBotUser> after this call.
+            // Register before Identity adds its fallback sender. The sender only logs in Development.
 #pragma warning disable CS0618 // Kept for backward-compat DI lookups; new code uses Mostlylucid.Notify (AddNotifyEmailLogging).
             services.TryAddTransient<IEmailSender<StyloBotUser>, StyloBotDevEmailSender>();
 #pragma warning restore CS0618
+            // The store opens a connection per operation and shares schema initialization across requests.
+            services.TryAddSingleton<IUserStore<StyloBotUser>, StyloBotUserStore>();
+            services.AddIdentityApiEndpoints<StyloBotUser>().AddDefaultTokenProviders();
+
+            services.AddAuthorizationBuilder().AddPolicy(DashboardOperatorAuthorization.PolicyName, policy =>
+                policy.RequireAuthenticatedUser().RequireAssertion(async authorization =>
+                {
+                    if (authorization.Resource is not HttpContext context
+                        || authorization.User.FindFirstValue(ClaimTypes.NameIdentifier) is not { Length: > 0 } userId
+                        || context.RequestServices.GetService<IUserStore<StyloBotUser>>() is not StyloBotUserStore store)
+                        return false;
+
+                    return await store.IsDashboardOperatorAsync(userId,
+                        options.IdentityOperatorUserIds.Contains(userId, StringComparer.Ordinal),
+                        context.RequestAborted);
+                }));
         }
 
         // FOSS config-credential dashboard view-auth (login page + cookie). Opt-in via
@@ -1111,15 +1126,32 @@ public static class StyloBotDashboardServiceExtensions
                 routeBuilder.MapHub<StyloBotDashboardHub>(options.HubPath)
                     .WithMetadata(new BotDetection.Attributes.BotPolicyAttribute("default") { BlockThreshold = 0.95 });
 
-                // Mount Identity API endpoints at /_stylobot/auth/* when auth is enabled.
-                // StyloBotDashboardMiddleware bypasses these paths to let endpoint routing handle them.
-                if (options.RequireAuthentication)
-                    routeBuilder.MapGroup(options.BasePath.TrimEnd('/') + "/auth")
-                        .MapIdentityApi<StyloBotUser>();
+                routeBuilder.MapStyloBotDashboardIdentity();
             }
         }
 
         return app;
+    }
+
+    /// <summary>Maps Identity login and account management for an Identity-enabled dashboard.</summary>
+    public static IEndpointRouteBuilder MapStyloBotDashboardIdentity(this IEndpointRouteBuilder endpoints)
+    {
+        var options = endpoints.ServiceProvider.GetRequiredService<StyloBotDashboardOptions>();
+        if (!options.Enabled || !options.IsUiGateway || !options.RequireAuthentication) return endpoints;
+
+        endpoints.MapGroup(options.BasePath.TrimEnd('/') + "/auth")
+            .MapIdentityApi<StyloBotUser>()
+            .Add(endpoint =>
+            {
+                if (endpoint is RouteEndpointBuilder route
+                    && route.RoutePattern.RawText?.TrimEnd('/').Split('/')[^1] == "register")
+                    endpoint.RequestDelegate = static context =>
+                    {
+                        context.Response.StatusCode = StatusCodes.Status404NotFound;
+                        return Task.CompletedTask;
+                    };
+            });
+        return endpoints;
     }
 
     /// <summary>
@@ -1151,6 +1183,7 @@ public static class StyloBotDashboardServiceExtensions
         {
             routeBuilder2.MapHub<StyloBotDashboardHub>(options.HubPath)
                 .WithMetadata(new BotDetection.Attributes.BotPolicyAttribute("default") { BlockThreshold = 0.95 });
+            routeBuilder2.MapStyloBotDashboardIdentity();
         }
 
         return app;

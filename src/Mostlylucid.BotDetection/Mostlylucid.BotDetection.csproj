@@ -112,11 +112,9 @@
         <PackageReference Include="Microsoft.Recognizers.Text" Version="1.8.13" />
         <PackageReference Include="Microsoft.Recognizers.Text.DateTime" Version="1.8.13" />
         <PackageReference Include="Microsoft.Recognizers.Text.Sequence" Version="1.8.13" />
-        <!-- Override transitive NuGet.CommandLine pulled in by Microsoft.Recognizers.Text 1.8.13
-             (it drags in 5.11.5 which has a critical GHSA-68w7-72jg-6qpp advisory). NuGet.CommandLine
-             is a build-tool binary we don't execute at runtime; pinning to 7.3.1 clears the alert
-             without affecting any shipped code. PrivateAssets=all stops this leaking into consumers. -->
-        <PackageReference Include="NuGet.CommandLine" Version="7.6.0" PrivateAssets="all" />
+        <!-- Export the version floor so package consumers also override the vulnerable
+             NuGet.CommandLine 5.11.5 dependency from Microsoft.Recognizers.Text. -->
+        <PackageReference Include="NuGet.CommandLine" Version="7.6.0" />
         <!-- VYaml: AOT-native YAML parser via source generation. Replaced YamlDotNet +
              Vecc.YamlDotNet.Analyzers.StaticGenerator after the latter failed silently
              on init-only properties (CS8852 in generator output). VYaml's [YamlObject]

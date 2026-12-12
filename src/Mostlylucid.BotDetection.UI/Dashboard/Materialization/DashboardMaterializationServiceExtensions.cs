@@ -29,7 +29,8 @@ internal static class DashboardMaterializationServiceExtensions
     /// </summary>
     public static IServiceCollection AddDashboardMaterialization(
         this IServiceCollection services,
-        bool runTickMaterializer = true)
+        bool runTickMaterializer = true,
+        bool renderOnRequest = false)
     {
         services.AddOptions<DashboardMaterializerOptions>()
             .BindConfiguration("BotDetection:Dashboard:Materializer");
@@ -39,6 +40,7 @@ internal static class DashboardMaterializationServiceExtensions
             var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
             var cursor = sp.GetRequiredService<IDashboardChangeCursor>();
             var options = sp.GetRequiredService<IOptions<DashboardMaterializerOptions>>();
+            var requestCacheSeconds = Math.Max(1, options.Value.RequestCacheSeconds);
             return new DashboardContentCache(
                 compose: async (manifest, window, ct) =>
                 {
@@ -49,9 +51,17 @@ internal static class DashboardMaterializationServiceExtensions
                     var composer = scope.ServiceProvider.GetRequiredService<IDashboardPageComposer>();
                     return await composer.ComposeAsync(manifest, window, ct);
                 },
-                currentTick: () => cursor.CurrentTick,
-                options: options);
+                currentTick: () => renderOnRequest
+                    ? DateTimeOffset.UtcNow.ToUnixTimeSeconds() / requestCacheSeconds
+                    : cursor.CurrentTick,
+                options: options,
+                signals: null,
+                renderOnRequest: renderOnRequest);
         });
+
+        services.TryAddSingleton<DashboardDiagnostics>();
+        services.TryAddSingleton<IPostConfigureDashboardDiagnostics, DashboardDiagnosticsHook>();
+        if (renderOnRequest) return services;
 
         // Registered as a singleton (not just AddHostedService<T>, which only exposes T as an
         // IHostedService) so external callers -- e.g. a gateway-push client reacting to an
@@ -60,10 +70,6 @@ internal static class DashboardMaterializationServiceExtensions
         // SAME singleton rather than letting the container construct a second, independent
         // instance with its own tick subscription/state.
         services.TryAddSingleton<DashboardMaterializerCoordinator>();
-        services.TryAddSingleton<DashboardDiagnostics>();
-        // Wire the poison-refusal counter into the composer's static hook (assigned
-        // once at registration — the diagnostics singleton records every refusal).
-        services.TryAddSingleton<IPostConfigureDashboardDiagnostics, DashboardDiagnosticsHook>();
         // Single-UI-gateway stopgap (StyloBotDashboardOptions.IsUiGateway): a non-UI pod
         // keeps the cache + coordinator singleton REGISTERED (TrafficController/
         // VisitorsController require IDashboardContentCache -- a full skip would 500 them)

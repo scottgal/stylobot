@@ -94,7 +94,7 @@ public sealed class SiteController : Controller
         // materializer warms on its own schedule); this only waits for its output. Custom
         // filters (non-pinned tokens, domain selections) never wait — they keep the
         // sanctioned spinner + SignalR fill path.
-        if (page is { IsWarming: true }
+        if (_dashOpts.Value.EnablePushUpdates && page is { IsWarming: true }
             && domainsForQuery is null
             && _materializerOpts.Value.PrewarmWindows.Contains(windowToken)
             && _materializerOpts.Value.FirstPaintStashWaitMs > 0)
@@ -106,13 +106,10 @@ public sealed class SiteController : Controller
                 try { page = await _contentCache.GetCurrentAsync(manifest, pageWindow, ct); }
                 catch { break; }
             }
-        // Terminal state (operator directive 2026-08-13): the bounded wait gave up —
-        // the data feed stayed unavailable (gateway compose flap). Stamp the degraded
-        // marker so the widget renders the explicit "data feed unavailable" state
-        // instead of an infinite spinner; the next tick/beacon retries.
+        }
+
         if (page is { IsWarming: true })
             DashboardWarmingSignal.MarkDegraded(HttpContext);
-        }
         // Cached-poison guard (operator directive 2026-08-12): never stash a Warming
         // or incomplete bundle as authoritative — the render helpers treat a present
         // stash as real data, so stashing an empty-summary bundle would paint "0 req"

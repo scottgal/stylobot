@@ -104,7 +104,7 @@ jobs:
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       # Linux AOT needs clang + zlib for ILCompiler's platform linker.
       # macOS Xcode + Windows MSVC are preinstalled on GH runners.
@@ -241,7 +241,7 @@ jobs:
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       # Razor + SignalR + dynamic JSON aren't AOT-clean. Self-contained
       # single-file gives us cross-platform binaries that just run.
@@ -332,7 +332,7 @@ jobs:
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       # YARP + dashboard + SignalR + Razor: not AOT-clean. Self-contained
       # single-file is the right shape for a one-process deployment.

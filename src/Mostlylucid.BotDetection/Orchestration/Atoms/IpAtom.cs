@@ -167,12 +167,10 @@ public sealed class IpAtom : DetectorAtomBase
 
         if (isLocal)
         {
-            var hasProxyHeaders = context.Request.Headers.ContainsKey("X-Forwarded-For")
-                                  || context.Request.Headers.ContainsKey("X-Real-IP")
-                                  || context.Request.Headers.ContainsKey("Forwarded");
-            var isProxied = !isLoopback && hasProxyHeaders;
+            var wasForwarded = originalPeer is not null && !originalPeer.Equals(context.Connection.RemoteIpAddress);
+            var isProxied = !isLoopback && wasForwarded;
 
-            if (isLoopback && !hasProxyHeaders)
+            if (isLoopback && !wasForwarded)
             {
                 contributions.Add(new DetectionContribution
                 {
@@ -193,7 +191,7 @@ public sealed class IpAtom : DetectorAtomBase
                     ConfidenceDelta = penalty,
                     Weight = WeightBase * 0.5,
                     Reason = isProxied
-                        ? $"Behind reverse proxy: {PrivacyHelper.MaskIp(clientIp)} (proxy headers present)"
+                        ? $"Behind trusted reverse proxy: {PrivacyHelper.MaskIp(clientIp)}"
                         : $"Private network IP: {PrivacyHelper.MaskIp(clientIp)}"
                 });
             }

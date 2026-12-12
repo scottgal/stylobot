@@ -12,14 +12,12 @@ export function extractDetectRequest(req: IncomingMessage & {
   }
 
   const remoteIp = req.ip
-    ?? (headers['x-forwarded-for']?.split(',')[0]?.trim())
     ?? req.socket?.remoteAddress
     ?? '0.0.0.0';
 
   const path = req.originalUrl ?? req.url ?? '/';
 
   const protocol = req.protocol
-    ?? (headers['x-forwarded-proto']?.split(',')[0]?.trim())
     ?? ((req.socket as any)?.encrypted ? 'https' : 'http');
 
   return { method: req.method ?? 'GET', path, headers, remoteIp, protocol };

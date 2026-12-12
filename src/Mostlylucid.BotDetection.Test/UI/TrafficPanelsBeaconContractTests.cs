@@ -43,6 +43,19 @@ public sealed class TrafficPanelsBeaconContractTests : IAsyncDisposable
 {
     private WebApplication? _app;
 
+    [Fact]
+    public async Task Default_first_load_contains_data_and_uses_page_refresh()
+    {
+        var client = await StartAppAsync(pushEnabled: false);
+
+        var html = await client.GetStringAsync("/dashboard/traffic?window=24h");
+
+        Assert.Contains("GPTBot", html);
+        Assert.Contains("data-sb-auto-refresh", html);
+        Assert.DoesNotContain("sb-live-updates.js", html);
+        Assert.DoesNotContain("Warming up", html);
+    }
+
     private sealed class NeverTickingScheduleCoordinator : IScheduleCoordinator
     {
         private sealed class NoopDisposable : IDisposable { public void Dispose() { } }
@@ -116,7 +129,7 @@ public sealed class TrafficPanelsBeaconContractTests : IAsyncDisposable
     ///     content cache (boot prewarm composes the pinned windows) → the widget batch
     ///     middleware in front of the dashboard middleware, exactly as a real host wires it.
     /// </summary>
-    private async Task<HttpClient> StartAppAsync()
+    private async Task<HttpClient> StartAppAsync(bool pushEnabled = true)
     {
         var store = new SeededEventStore();
         var manifests = new DefaultDashboardPageManifestSource();
@@ -126,7 +139,8 @@ public sealed class TrafficPanelsBeaconContractTests : IAsyncDisposable
         var cache = new DashboardContentCache(
             compose: (m, w, ct) => composer.ComposeAsync(m, w, ct),
             currentTick: () => tick,
-            options: Options.Create(new DashboardMaterializerOptions { Enabled = true, BootPrewarmEnabled = true }));
+            options: Options.Create(new DashboardMaterializerOptions { Enabled = true, BootPrewarmEnabled = true }),
+            signals: null, renderOnRequest: !pushEnabled);
 
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -141,6 +155,7 @@ public sealed class TrafficPanelsBeaconContractTests : IAsyncDisposable
             options.BasePath = "/dashboard";
             options.RequireAuthentication = false;
             options.AllowUnauthenticatedAccess = true;
+            options.EnablePushUpdates = pushEnabled;
         });
         // Boot prewarm ON for this host (the materializer's StartAsync pass composes the
         // pinned windows before the first request can land).

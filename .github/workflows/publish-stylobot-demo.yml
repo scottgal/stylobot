@@ -33,7 +33,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: '10.0.x'
+          global-json-file: global.json
 
       - name: Validate version input
         if: github.event_name == 'workflow_dispatch'
@@ -97,6 +97,7 @@ jobs:
             org.opencontainers.image.version=${{ steps.get_version.outputs.VERSION }}
 
       - name: Build and push Docker image
+        id: build-push
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ./src

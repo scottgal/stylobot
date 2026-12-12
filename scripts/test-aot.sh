@@ -42,7 +42,7 @@ else
         Linux-aarch64) RID="linux-arm64" ;;
         *) echo "Unsupported platform: $(uname -s)-$(uname -m)"; exit 1 ;;
     esac
-    BINARY="$REPO_ROOT/src/Mostlylucid.BotDetection.Console/bin/Release/net10.0/${RID}/publish/stylobot"
+    BINARY="$REPO_ROOT/src/Mostlylucid.BotDetection.Console/bin/Release/net11.0/${RID}/publish/stylobot"
 fi
 
 if [ ! -f "$BINARY" ]; then

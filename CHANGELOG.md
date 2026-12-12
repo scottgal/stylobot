@@ -5,7 +5,26 @@ All notable changes to StyloBot are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [9.0.0] - Unreleased
+
+### Breaking changes
+
+- The gateway, all-in-one, dashboard host, and sidecar executable projects target .NET 11. Building from source requires SDK 11, and framework-dependent distributions require the .NET 11 runtime. The ASP.NET Core library packages retain their .NET 10 targets.
+- Forwarded headers are accepted from configured proxy peers. Remove the legacy trust-all and automatic forwarding settings before restarting. The Node and Caddy integrations use the client address resolved by their host.
+- Built-in dashboard Identity closes public registration. Existing users need an explicit operator grant, and first-time setup requires a secret. Dashboard and LLM management automation must use keys with the corresponding write permission. The sidecar Compose example requires an API key.
+
+### Dashboard
+
+- Dashboard pages render data, tables and the selected window on the server. They support manual refresh and a one-minute browser timer that starts when enabled by the visitor. Embedded consumers can still opt into the existing live updates tag helper.
+
+### Security
+
+- Add origin checks for dashboard writes and restrict imported LLM nodes to a configured host allowlist.
+- Update vulnerable Node and Go dependencies. Caddy 2.11.9 includes the upstream Smallstep migration to go-jose v4 through a pinned commit.
+- Carry the patched NuGet.CommandLine dependency version in the published BotDetection package, so downstream restores also avoid the vulnerable version required by Microsoft.Recognizers.Text.
+- Gate GitHub CI on administrator approval of the exact pull request commit before checkout.
+
+See the [9.0 upgrade guide](docs/security-hardening.md) for the required deployment changes.
 
 ## [8.15.0] - 2026-10-17
 

@@ -61,6 +61,24 @@ public sealed class StyloBotUserStore :
         return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
     }
 
+    internal async Task<bool> IsDashboardOperatorAsync(string userId, bool explicitlyAllowed, CancellationToken ct)
+    {
+        await EnsureInitializedAsync(ct);
+        await using var conn = new SqliteConnection(_connectionString);
+        await conn.OpenAsync(ct);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            SELECT EXISTS (
+                SELECT 1 FROM dashboard_users WHERE id = $id AND (
+                    $allowed OR id = (SELECT user_id FROM dashboard_bootstrap_operator WHERE slot = 1)
+                )
+            )
+            """;
+        cmd.Parameters.AddWithValue("$id", userId);
+        cmd.Parameters.AddWithValue("$allowed", explicitlyAllowed);
+        return Convert.ToBoolean(await cmd.ExecuteScalarAsync(ct));
+    }
+
     // ── IUserStore ──────────────────────────────────────────────────────────
 
     public async Task<IdentityResult> CreateAsync(StyloBotUser user, CancellationToken ct)
@@ -68,7 +86,28 @@ public sealed class StyloBotUserStore :
         await EnsureInitializedAsync(ct);
         await using var conn = new SqliteConnection(_connectionString);
         await conn.OpenAsync(ct);
+        await using var transaction = user.IsBootstrapOperator ? conn.BeginTransaction() : null;
+        if (transaction is not null)
+        {
+            await using var grant = conn.CreateCommand();
+            grant.Transaction = transaction;
+            grant.CommandText = """
+                INSERT INTO dashboard_bootstrap_operator (slot, user_id)
+                SELECT 1, $id
+                WHERE NOT EXISTS (SELECT 1 FROM dashboard_users)
+                  AND NOT EXISTS (SELECT 1 FROM dashboard_bootstrap_operator)
+                """;
+            grant.Parameters.AddWithValue("$id", user.Id);
+            if (await grant.ExecuteNonQueryAsync(ct) == 0)
+                return IdentityResult.Failed(new IdentityError
+                {
+                    Code = "DashboardAlreadySetUp",
+                    Description = "The dashboard has already been set up."
+                });
+        }
+
         await using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
         cmd.CommandText = """
             INSERT INTO dashboard_users (
                 id, username, normalized_username, email, normalized_email, email_confirmed,
@@ -84,6 +123,7 @@ public sealed class StyloBotUserStore :
             """;
         BindUser(cmd, user);
         await cmd.ExecuteNonQueryAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         return IdentityResult.Success;
     }
 

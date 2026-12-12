@@ -195,6 +195,7 @@ public sealed class DashboardViewAuthGateIntegrationTests : IAsyncDisposable
             ["__csrf"] = "DEADBEEF000000000000000000000000000000000000000000000000000000"
         });
         var request = new HttpRequestMessage(HttpMethod.Post, "/dashboard/login") { Content = form };
+        request.Headers.Add("Origin", client.BaseAddress!.GetLeftPart(UriPartial.Authority));
         if (csrfCookie.Length > 0) request.Headers.Add("Cookie", csrfCookie);
         var response = await client.SendAsync(request);
 
@@ -320,6 +321,7 @@ public sealed class DashboardViewAuthGateIntegrationTests : IAsyncDisposable
             ["__csrf"] = token
         });
         var request = new HttpRequestMessage(HttpMethod.Post, "/dashboard/login") { Content = form };
+        request.Headers.Add("Origin", client.BaseAddress!.GetLeftPart(UriPartial.Authority));
         if (csrfCookie.Length > 0) request.Headers.Add("Cookie", csrfCookie);
         return await client.SendAsync(request);
     }

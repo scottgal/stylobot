@@ -39,6 +39,7 @@ public class SbLiveUpdatesTagHelper : TagHelper
     private const string AssetCssPath       = "/_content/Mostlylucid.BotDetection.UI/vendor/css/sb-live-updates.css";
     private const string PolicyStackCardCssPath = "/_content/Mostlylucid.BotDetection.UI/css/sb-policy-stack-card.css";
     private const string AssetJsPath        = "/_content/Mostlylucid.BotDetection.UI/vendor/js/sb-live-updates.js";
+    private const string DashboardPageScriptPath = "/_content/Mostlylucid.BotDetection.UI/js/sb-dashboard-page.js";
     private const string HtmxScriptPath     = "/_content/Mostlylucid.BotDetection.UI/vendor/js/htmx.min.js";
     private const string SignalRScriptPath  = "/_content/Mostlylucid.BotDetection.UI/vendor/js/signalr.min.js";
     private const string IdiomorphScriptPath = "/_content/Mostlylucid.BotDetection.UI/vendor/js/idiomorph-ext.min.js";
@@ -95,6 +96,10 @@ public class SbLiveUpdatesTagHelper : TagHelper
     [HtmlAttributeName("show-status")]
     public bool ShowStatus { get; set; } = true;
 
+    /// <summary>Show refresh controls on a server-rendered dashboard page.</summary>
+    [HtmlAttributeName("refresh-controls")]
+    public bool RefreshControls { get; set; }
+
     /// <summary>
     ///     When true (default) the tag helper emits the vendored
     ///     <c>htmx.min.js</c> + <c>signalr.min.js</c> scripts before the
@@ -116,6 +121,24 @@ public class SbLiveUpdatesTagHelper : TagHelper
 
     public override void Process(TagHelperContext context, TagHelperOutput output)
     {
+        var pushEnabled = _options?.EnablePushUpdates ?? false;
+        var httpContext = _httpContextAccessor.HttpContext;
+        output.TagName = null;
+
+        if (RefreshControls && !pushEnabled && httpContext is not null &&
+            httpContext.Items.TryAdd("StyloBot.Dashboard.RefreshControls", true))
+        {
+            var request = httpContext.Request;
+            var href = System.Net.WebUtility.HtmlEncode(request.QueryString.HasValue ? request.QueryString.Value : "?");
+            output.Content.AppendHtml($"""
+                <div class="flex flex-wrap justify-end gap-2 py-2" data-sb-page-refresh>
+                    <a href="{href}" class="btn btn-ghost btn-xs" hx-boost="false">Refresh</a>
+                    <button type="button" class="btn btn-ghost btn-xs" data-sb-auto-refresh
+                            aria-pressed="false" hidden>Auto-refresh every minute</button>
+                </div>
+                """);
+        }
+
         var basePath = BasePath ?? _options?.BasePath.TrimEnd('/') ?? "/_stylobot";
         var hubUrl = HubUrl ?? _options?.HubPath ?? $"{basePath}/hub";
         var cooldownMs = CooldownMs ?? _options?.UserActiveCooldownMs ?? 3000;
@@ -148,8 +171,6 @@ public class SbLiveUpdatesTagHelper : TagHelper
                 _emittedRequests.Clear();
         }
 
-        output.TagName = null;
-
         // Vendored stylesheet -- contains the [data-sb-widget] containment + view-
         // transition opt-out rule. Inline <style> would force unsafe-inline in the
         // CSP; the <link> reference stays self-hosted and nonceable.
@@ -174,7 +195,8 @@ public class SbLiveUpdatesTagHelper : TagHelper
         if (IncludeVendorScripts && !suppressVendor)
         {
             output.Content.AppendHtml($@"<script defer src=""{HtmxScriptPath}?v={AssetVersion}""{nonceAttr}></script>");
-            output.Content.AppendHtml($@"<script defer src=""{SignalRScriptPath}?v={AssetVersion}""{nonceAttr}></script>");
+            if (pushEnabled)
+                output.Content.AppendHtml($@"<script defer src=""{SignalRScriptPath}?v={AssetVersion}""{nonceAttr}></script>");
         }
 
         // Idiomorph -- official htmx extension that swaps DOM in place via a morph
@@ -191,7 +213,7 @@ public class SbLiveUpdatesTagHelper : TagHelper
         // the dashboard.
         output.Content.AppendHtml($@"<script defer src=""{TooltipPortalPath}?v={AssetVersion}""{nonceAttr}></script>");
 
-        if (ShowStatus)
+        if (ShowStatus && pushEnabled)
         {
             // Live-updates toggle + status dot. The button is the operator's
             // off-switch for the SignalR connection -- pressing it sets
@@ -214,27 +236,25 @@ public class SbLiveUpdatesTagHelper : TagHelper
                 "</button>\n");
         }
 
-        // Vendored coordinator script. Config travels on data-* attrs (read by
-        // sb-live-updates.js via document.currentScript.dataset) so no inline
-        // <script> body is emitted -- the strict CSP only needs to allow the
-        // package's own /_content/ origin.
-        var basePathAttr = System.Web.HttpUtility.HtmlAttributeEncode(basePath);
-        var hubUrlAttr   = System.Web.HttpUtility.HtmlAttributeEncode(hubUrl);
-        output.Content.AppendHtml(
-            $@"<script defer src=""{AssetJsPath}?v={AssetVersion}""" +
-            $@" data-base-path=""{basePathAttr}""" +
-            $@" data-hub-url=""{hubUrlAttr}""" +
-            $@" data-debounce=""{DebounceMs}""" +
-            $@" data-cooldown=""{cooldownMs}""" +
-            $@" data-refresh-interval=""{refreshMs}""{nonceAttr}></script>");
-
-        // B6 -- Policy Stack live-update glue. Independent of sb-live-updates
-        // so pages that opt into the policy stack control get the realtime
-        // beacon even without the broader BroadcastInvalidation coordinator
-        // (and vice versa). Self-hosted under the same /_content/ root.
-        output.Content.AppendHtml(
-            $@"<script defer src=""{PolicyStackRealtimePath}?v={AssetVersion}""" +
-            $@" data-hub-url=""{hubUrlAttr}""{nonceAttr}></script>");
+        if (pushEnabled)
+        {
+            var basePathAttr = System.Web.HttpUtility.HtmlAttributeEncode(basePath);
+            var hubUrlAttr = System.Web.HttpUtility.HtmlAttributeEncode(hubUrl);
+            output.Content.AppendHtml(
+                $@"<script defer src=""{AssetJsPath}?v={AssetVersion}""" +
+                $@" data-base-path=""{basePathAttr}""" +
+                $@" data-hub-url=""{hubUrlAttr}""" +
+                $@" data-debounce=""{DebounceMs}""" +
+                $@" data-cooldown=""{cooldownMs}""" +
+                $@" data-refresh-interval=""{refreshMs}""{nonceAttr}></script>");
+            output.Content.AppendHtml(
+                $@"<script defer src=""{PolicyStackRealtimePath}?v={AssetVersion}""" +
+                $@" data-hub-url=""{hubUrlAttr}""{nonceAttr}></script>");
+        }
+        else
+        {
+            output.Content.AppendHtml($@"<script defer src=""{DashboardPageScriptPath}?v={AssetVersion}""{nonceAttr}></script>");
+        }
 
         // C6 -- Policy Stack expression editor. The script is a no-op when
         // no .sb-policy-stack-edit-row elements are present on the page, so

@@ -1,49 +1,65 @@
-name: CI - Build and Test
+name: Reviewed PR CI
 
 on:
-  push:
-    branches:
-      - main
-      - develop
-      - 'feature/**'
-      - 'fix/**'
-  pull_request:
-    branches:
-      - main
-      - develop
   workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Number of the PR approved by the administrator
+        type: number
+        required: true
 
-# Cancel in-progress runs for the same branch
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: reviewed-pr-${{ inputs.pull_request }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
-  checks: write
 
 jobs:
+  verify-approval:
+    if: github.ref == 'refs/heads/main' && github.actor_id == '503770' && github.actor == github.triggering_actor
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      head: ${{ steps.approval.outputs.head }}
+    steps:
+    - name: Checkout the trusted workflow code
+      uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Verify the administrator approved the current PR commit
+      id: approval
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL_REQUEST: ${{ inputs.pull_request }}
+        ADMINISTRATOR_ID: ${{ github.actor_id }}
+      run: |
+        head=$(bash scripts/ci/approved-pr-head.sh "$GITHUB_REPOSITORY" "$PULL_REQUEST" "$ADMINISTRATOR_ID")
+        echo "head=$head" >> "$GITHUB_OUTPUT"
+
   # Fast build check - just ensure everything compiles
   build-check:
+    needs: verify-approval
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
     - name: Checkout code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ needs.verify-approval.outputs.head }}
+        persist-credentials: false
 
     - name: Setup .NET
       uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
-        dotnet-version: '10.0.x'
-
-    - name: Cache NuGet packages
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-      with:
-        path: ~/.nuget/packages
-        key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
-        restore-keys: |
-          ${{ runner.os }}-nuget-
+        dotnet-version: |
+          10.0.x
+          11.0.x
 
     - name: Restore dependencies
       run: dotnet restore ci.slnf
@@ -53,6 +69,7 @@ jobs:
 
   # BotDetection tests (primary focus)
   bot-detection-tests:
+    needs: verify-approval
     runs-on: ubuntu-latest
     # Was 15 -- the test suite grew substantially this session (Stage 1/2 dashboard
     # cache work added dozens of new tests); a recent run's own tests finished and
@@ -63,19 +80,16 @@ jobs:
     steps:
     - name: Checkout code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ needs.verify-approval.outputs.head }}
+        persist-credentials: false
 
     - name: Setup .NET
       uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
-        dotnet-version: '10.0.x'
-
-    - name: Cache NuGet packages
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-      with:
-        path: ~/.nuget/packages
-        key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
-        restore-keys: |
-          ${{ runner.os }}-nuget-
+        dotnet-version: |
+          10.0.x
+          11.0.x
 
     - name: Restore and build test projects
       run: |
@@ -124,15 +138,6 @@ jobs:
         path: ./test-results
         retention-days: 7
 
-    - name: Test Report
-      uses: dorny/test-reporter@d61b558e8df85cb60d09ca3e5b09653b4477cea7 # v1
-      if: always() && github.event_name != 'pull_request'
-      with:
-        name: Test Results
-        path: ./test-results/**/*.trx
-        reporter: dotnet-trx
-        fail-on-error: true
-
   # BDF replay-and-assert loop (BdfReplayTests). The rig boots the Demo as a child
   # process (DemoAppFactory, random port) and POSTs the BDF scenarios in test-suites/
   # to /bot-detection/bdf-replay/replay, asserting bot/human verdicts + downstream
@@ -141,22 +146,21 @@ jobs:
   # which the unit gate skips (Category!=Integration), so the replay loop ran nowhere
   # in CI -- wired in 2026-08-28 so detection-accuracy regressions fail the build.
   bdf-replay-tests:
+    needs: verify-approval
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
     - name: Checkout code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ needs.verify-approval.outputs.head }}
+        persist-credentials: false
     - name: Setup .NET
       uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
-        dotnet-version: '10.0.x'
-    - name: Cache NuGet packages
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-      with:
-        path: ~/.nuget/packages
-        key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
-        restore-keys: |
-          ${{ runner.os }}-nuget-
+        dotnet-version: |
+          10.0.x
+          11.0.x
     - name: Restore and build Demo + Orchestration.Tests
       # Building Orchestration.Tests builds its ProjectReference to the Demo, which
       # DemoAppFactory then launches with --no-build.
@@ -179,25 +183,22 @@ jobs:
         name: bdf-replay-results
         path: ./test-results
         retention-days: 7
-    - name: Test Report
-      uses: dorny/test-reporter@d61b558e8df85cb60d09ca3e5b09653b4477cea7 # v1
-      if: always() && github.event_name != 'pull_request'
-      with:
-        name: BDF Replay Results
-        path: ./test-results/**/*.trx
-        reporter: dotnet-trx
-        fail-on-error: true
-
   dashboard-browser:
+    needs: verify-approval
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
     - name: Checkout code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ needs.verify-approval.outputs.head }}
+        persist-credentials: false
     - name: Setup .NET
       uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
-        dotnet-version: '10.0.x'
+        dotnet-version: |
+          10.0.x
+          11.0.x
     - name: Install browser CLI
       run: |
         npm install --global @playwright/cli@0.1.22
@@ -207,7 +208,7 @@ jobs:
     - name: Exercise Traffic browser filtering and failure recovery
       shell: bash
       run: |
-        dotnet scripts/dashboard-harness/bin/Release/net10.0/DashboardHarness.dll > /tmp/dashboard-harness.log 2>&1 &
+        dotnet run --project scripts/dashboard-harness/DashboardHarness.csproj -c Release --no-build --no-launch-profile > /tmp/dashboard-harness.log 2>&1 &
         dashboard_pid=$!
         trap 'kill -INT "$dashboard_pid" 2>/dev/null || true' EXIT
         ready=false
@@ -231,6 +232,7 @@ jobs:
         retention-days: 7
 
   node-sdk:
+    needs: verify-approval
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -238,16 +240,21 @@ jobs:
         working-directory: sdk/node
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ needs.verify-approval.outputs.head }}
+        persist-credentials: false
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
       with:
         node-version: '22'
-        cache: npm
-        cache-dependency-path: sdk/node/package-lock.json
     - run: npm ci
+    - run: npm audit --audit-level=moderate
+    - run: npm audit --audit-level=moderate
+      working-directory: tests/integration/node-sidecar/app
     - run: npm run build
     - run: npm test
 
   caddy-sdk:
+    needs: verify-approval
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -255,8 +262,52 @@ jobs:
         working-directory: sdk/caddy
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ needs.verify-approval.outputs.head }}
+        persist-credentials: false
     - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
       with:
         go-version-file: sdk/caddy/go.mod
-        cache-dependency-path: sdk/caddy/go.sum
+        cache: false
     - run: go test ./...
+    - run: go test ./...
+      working-directory: sdk/go
+    - run: go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+    - run: govulncheck ./...
+      working-directory: sdk/go
+
+  publish-reviewed-status:
+    if: always() && !cancelled() && needs.verify-approval.result == 'success'
+    needs:
+    - verify-approval
+    - build-check
+    - bot-detection-tests
+    - bdf-replay-tests
+    - dashboard-browser
+    - node-sdk
+    - caddy-sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+    - name: Checkout the trusted workflow code
+      uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ github.sha }}
+        persist-credentials: false
+    - name: Publish the result on the reviewed commit
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PULL_REQUEST: ${{ inputs.pull_request }}
+        ADMINISTRATOR_ID: ${{ github.actor_id }}
+        REVIEWED_HEAD: ${{ needs.verify-approval.outputs.head }}
+        ALL_CHECKS_PASSED: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+      run: |
+        current_head=$(bash scripts/ci/approved-pr-head.sh "$GITHUB_REPOSITORY" "$PULL_REQUEST" "$ADMINISTRATOR_ID")
+        test "$current_head" = "$REVIEWED_HEAD"
+        state=failure
+        if [ "$ALL_CHECKS_PASSED" = true ]; then state=success; fi
+        gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$REVIEWED_HEAD"           -f context=reviewed-ci -f state="$state"           -f description="Administrator-reviewed PR checks"           -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent

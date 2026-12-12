@@ -1,5 +1,5 @@
 # Stage 1: Build
-FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine AS build
 WORKDIR /src
 
 # Copy project files and restore (layer cached if csproj unchanged)
@@ -44,7 +44,7 @@ RUN dotnet tool install --tool-path /app/tools dotnet-trace && \
     dotnet tool install --tool-path /app/tools dotnet-counters
 
 # Stage 2: Runtime (Alpine-based, smallest practical image)
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine AS runtime
 
 # Create non-root user for security
 RUN addgroup -g 1000 gateway && \

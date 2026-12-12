@@ -25,9 +25,12 @@ And NUMEROUS others in the coming weeks covering all of StyloBot's features at r
 Runs in your own infrastructure: in-process ASP.NET Core middleware, standalone YARP gateway proxy, or sidecar detection API. 67 detectors, <150µs per request, no PII leaves your server.
 
 [![NuGet](https://img.shields.io/nuget/v/mostlylucid.botdetection)](https://www.nuget.org/packages/mostlylucid.botdetection)
+[![GitHub release](https://img.shields.io/github/v/release/scottgal/stylobot)](https://github.com/scottgal/stylobot/releases)
 [![License: AGPL v3](https://img.shields.io/badge/license-AGPLv3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
 
 > **This repo is the FOSS product.** Full detection engine, dashboard, entity resolution, simulation packs. The [commercial product](https://stylo.bot) uses the same engine with enterprise add-ons (see [FOSS vs Commercial](#foss-vs-commercial)).
+
+> **Upgrading to 9.0.0?** Before replacing an 8.x deployment, configure trusted proxy peers, grant dashboard operator access explicitly, and update automation keys. The executable hosts move to .NET 11. [Upgrade guide](docs/security-hardening.md) · [Release notes](CHANGELOG.md)
 
 ---
 
@@ -555,7 +558,8 @@ scripts/                                Load tests, Docker compose, build toolin
 
 ## Requirements
 
-- .NET 10.0 (building from source)
+- .NET 11 SDK (building from source)
+- .NET 11 runtime for framework-dependent hosts. The published ASP.NET Core library packages continue to support .NET 10.
 - No external dependencies for FOSS (SQLite is embedded)
 - Commercial: PostgreSQL, optional Redis
 

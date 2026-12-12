@@ -29,7 +29,7 @@ public sealed class LocalLlmProviderProbe(
         // Use an injected client (for tests) or create a short-lived one (production).
         // Do not mutate a pooled IHttpClientFactory client.
         using var ownedClient = httpClient is null
-            ? new HttpClient
+            ? new HttpClient(LlmEndpointUrlValidator.CreateHttpHandler())
             {
                 BaseAddress = new Uri(ollamaBaseUrl.TrimEnd('/') + "/"),
                 Timeout = TimeSpan.FromSeconds(10)

@@ -42,7 +42,8 @@ services:
       gateway:
         condition: service_healthy
     networks:
-      - stylobot-demo
+      stylobot-demo:
+        ipv4_address: 172.28.0.10
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "caddy", "version"]
@@ -63,8 +64,8 @@ services:
       # Enable .NET diagnostics for profiling
       - DOTNET_EnableDiagnostics=1
       - COMPlus_EnableDiagnostics=1
-      # Trust all forwarded headers from Caddy (internal Docker network)
-      - TRUST_ALL_FORWARDED_PROXIES=true
+      # Accept forwarded addresses only from the Caddy service.
+      - KNOWN_PROXIES=172.28.0.10
       # Gateway configuration
       - GATEWAY_DEMO_MODE=true
       - Gateway__DemoMode__PassAllHeaders=true

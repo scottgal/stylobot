@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Mostlylucid.BotDetection.Middleware;
 using Mostlylucid.BotDetection.Models;
 
 namespace Mostlylucid.BotDetection.Proxy;
@@ -41,55 +42,13 @@ public sealed class ProxyEnvironmentDetector : IProxyEnvironment
     {
         EnsureDetected(httpContext);
 
-        var headers = httpContext.Request.Headers;
-        string? ip = DetectedTopology switch
-        {
-            ProxyTopology.Cloudflare =>
-                headers.TryGetValue("CF-Connecting-IP", out var cfIp) ? cfIp.ToString() : null,
-
-            ProxyTopology.CloudFront =>
-                // CloudFront-Viewer-Address format: "1.2.3.4:PORT"
-                headers.TryGetValue("CloudFront-Viewer-Address", out var cfAddr)
-                    ? cfAddr.ToString().Split(':')[0]
-                    : null,
-
-            ProxyTopology.Fastly =>
-                headers.TryGetValue("Fastly-Client-IP", out var fastlyIp) ? fastlyIp.ToString() : null,
-
-            ProxyTopology.Nginx =>
-                headers.TryGetValue("X-Real-IP", out var realIp) ? realIp.ToString() : null,
-
-            _ => null // Direct + Generic: fall through to XFF / RemoteIpAddress below
-        };
-
-        // Fallback: leftmost entry in X-Forwarded-For
-        if (string.IsNullOrEmpty(ip) && headers.TryGetValue("X-Forwarded-For", out var xff))
-        {
-            var first = xff.ToString().Split(',', StringSplitOptions.RemoveEmptyEntries)[0].Trim();
-            if (!string.IsNullOrEmpty(first))
-                ip = first;
-        }
-
-        // Final fallback: raw connection address
-        return string.IsNullOrEmpty(ip)
-            ? httpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty
-            : ip;
+        return httpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
     }
 
     /// <inheritdoc/>
     public string GetRealScheme(HttpContext httpContext)
     {
         EnsureDetected(httpContext);
-
-        // Cloudflare always terminates TLS - the origin connection is always plain HTTP
-        if (DetectedTopology == ProxyTopology.Cloudflare)
-            return "https";
-
-        // Standard forwarded-proto header
-        if (httpContext.Request.Headers.TryGetValue("X-Forwarded-Proto", out var proto) &&
-            !string.IsNullOrEmpty(proto))
-            return proto.ToString().Split(',')[0].Trim().ToLowerInvariant();
-
         return httpContext.Request.Scheme;
     }
 
@@ -97,6 +56,10 @@ public sealed class ProxyEnvironmentDetector : IProxyEnvironment
     private void EnsureDetected(HttpContext httpContext)
     {
         if (_topologyValue >= 0)
+            return;
+
+        if (httpContext.Items[BotDetectionMiddleware.OriginalTcpPeerItemKey] is not System.Net.IPAddress peer
+            || peer.Equals(httpContext.Connection.RemoteIpAddress))
             return;
 
         var detected = InferTopology(httpContext.Request.Headers);

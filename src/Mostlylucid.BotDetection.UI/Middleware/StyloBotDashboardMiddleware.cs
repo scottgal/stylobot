@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
@@ -81,11 +82,7 @@ public class StyloBotDashboardMiddleware
 
     // Caches whether any dashboard users exist. Set to true on first confirmed user; never reverts.
     // Avoids a DB round-trip on every unauthenticated request once deployment is past first-run.
-    private static volatile bool _usersExist;
-
-    // Serialises first-run admin creation: without it two concurrent POST /setup
-    // requests can both pass the user-count check and both create an account.
-    private static readonly SemaphoreSlim SetupLock = new(1, 1);
+    private volatile bool _usersExist;
 
     internal const string SetupCsrfCookieName = "sb.setup.csrf";
     internal const string SetupCsrfFormField = "__csrf";
@@ -274,6 +271,12 @@ public class StyloBotDashboardMiddleware
         // alike; the SignalR hub + static assets pass through untouched.
         context.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
 
+        if (!DashboardRequestOrigin.AllowsWrite(context.Request))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         if (_options.RequireAuthentication)
         {
             // Identity API endpoints pass through to endpoint routing (MapIdentityApi).
@@ -317,6 +320,14 @@ public class StyloBotDashboardMiddleware
             return;
         }
 
+        if (RequiresDashboardWriter(relLower, context.Request.Method)
+            && context.User.Identity?.IsAuthenticated != true
+            && ResolveDashboardApiKey(context)?.AllowDashboardWrites != true)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         // High-value dashboard data APIs are hard-blocked for detected bots,
         // UNLESS the request carries a valid API key (trusted tooling / monitoring).
         // Block detected bots from data APIs. If a human is being blocked here,
@@ -326,10 +337,7 @@ public class StyloBotDashboardMiddleware
         isDataApi = isDataApi || relativePath.StartsWith(EndpointDetailPrefix, StringComparison.OrdinalIgnoreCase);
         if (isDataApi && context.IsBot())
         {
-            var hasValidApiKey = context.Items.TryGetValue("BotDetection.ApiKeyContext", out var keyCtxObj)
-                                 && keyCtxObj is ApiKeyContext;
-            if (!hasValidApiKey)
-                hasValidApiKey = !string.IsNullOrEmpty(context.Request.Headers["X-SB-Api-Key"].FirstOrDefault());
+            var hasValidApiKey = ResolveDashboardApiKey(context) is not null;
 
             if (!hasValidApiKey)
             {
@@ -939,12 +947,7 @@ public class StyloBotDashboardMiddleware
         // Built-in Identity bearer/cookie auth (FOSS tier).
         // Authenticates the request inline without depending on UseAuthentication() placement.
         if (_options.RequireAuthentication)
-        {
-            var result = await context.AuthenticateAsync();
-            if (result?.Principal != null)
-                context.User = result.Principal;
-            return context.User.Identity?.IsAuthenticated == true;
-        }
+            return await DashboardOperatorAuthorization.AuthorizeAsync(context, _options);
 
         // FOSS config-credential view-auth: evaluate the shared "stylobot-dashboard-view"
         // policy inline. IPolicyEvaluator authenticates the policy's scheme(s) (FOSS cookie,
@@ -1004,7 +1007,14 @@ public class StyloBotDashboardMiddleware
 
     private async Task HandleUnauthenticatedAsync(HttpContext context, string relLower)
     {
-        if (!_usersExist && !IsApiTrafficFragment(context, relLower))
+        if (context.User.Identity?.IsAuthenticated == true)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsync("Dashboard operator access is required.");
+            return;
+        }
+
+        if (IdentitySetupEnabled && !_usersExist && !IsApiTrafficFragment(context, relLower))
         {
             var userStore = context.RequestServices.GetService<IUserStore<StyloBotUser>>() as StyloBotUserStore;
             if (userStore != null)
@@ -1029,9 +1039,11 @@ public class StyloBotDashboardMiddleware
         }
     }
 
+    private bool IdentitySetupEnabled => _options.IdentitySetupKey is { Length: >= 32 and <= 256 };
+
     private async Task ServeSetupAsync(HttpContext context)
     {
-        if (_usersExist) { context.Response.StatusCode = 404; return; }
+        if (!IdentitySetupEnabled || _usersExist) { context.Response.StatusCode = 404; return; }
 
         var userStore = context.RequestServices.GetService<IUserStore<StyloBotUser>>() as StyloBotUserStore;
         if (userStore == null) { context.Response.StatusCode = 404; return; }
@@ -1044,9 +1056,14 @@ public class StyloBotDashboardMiddleware
             return;
         }
 
-        if (context.Request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase))
+        if (HttpMethods.IsPost(context.Request.Method))
         {
             await HandleSetupPostAsync(context);
+            return;
+        }
+        if (!HttpMethods.IsGet(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
             return;
         }
 
@@ -1068,6 +1085,8 @@ public class StyloBotDashboardMiddleware
               <p>Create the first admin account to secure your dashboard.</p>
               <form method="post" action="{{basePath}}/setup">
                 <input type="hidden" name="{{SetupCsrfFormField}}" value="{{csrfToken}}">
+                <label for="setupKey">Setup key</label>
+                <input type="password" id="setupKey" name="setupKey" required maxlength="256" autocomplete="off">
                 <label for="email">Email</label>
                 <input type="email" id="email" name="email" required autocomplete="email">
                 <label for="password">Password</label>
@@ -1084,6 +1103,11 @@ public class StyloBotDashboardMiddleware
 
     private async Task HandleSetupPostAsync(HttpContext context)
     {
+        if (!context.Request.HasFormContentType)
+        {
+            context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+            return;
+        }
         await context.Request.ReadFormAsync(context.RequestAborted);
         var email = context.Request.Form["email"].FirstOrDefault()?.Trim();
         var password = context.Request.Form["password"].FirstOrDefault();
@@ -1101,6 +1125,12 @@ public class StyloBotDashboardMiddleware
             return;
         }
 
+        if (!ValidIdentitySetupKey(_options.IdentitySetupKey, context.Request.Form["setupKey"].FirstOrDefault()))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
         if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password) || password != confirm)
         {
             context.Response.Redirect($"{basePath}/setup?error=invalid");
@@ -1115,38 +1145,30 @@ public class StyloBotDashboardMiddleware
             return;
         }
 
-        // Serialise the count-recheck + create so two concurrent first-run POSTs
-        // can't both observe zero users and both create an admin account.
-        await SetupLock.WaitAsync(context.RequestAborted);
-        try
+        var user = new StyloBotUser
         {
-            var userStore = context.RequestServices.GetService<IUserStore<StyloBotUser>>() as StyloBotUserStore;
-            if (userStore != null && await userStore.GetUserCountAsync(context.RequestAborted) > 0)
-            {
-                _usersExist = true;
-                context.Response.StatusCode = 404;
-                return;
-            }
-
-            var user = new StyloBotUser { UserName = email, Email = email, EmailConfirmed = true };
-            var result = await userManager.CreateAsync(user, password);
-
-            if (result.Succeeded)
-            {
-                _usersExist = true;
-                _logger.LogInformation("StyloBot Dashboard: first admin account created.");
-                context.Response.Redirect($"{basePath}/auth-ui");
-            }
-            else
-            {
-                var errors = RedactEmailFromIdentityErrors(result.Errors.Select(e => e.Description), email);
-                context.Response.Redirect($"{basePath}/setup?error={Uri.EscapeDataString(errors)}");
-            }
-        }
-        finally
+            UserName = email, Email = email, EmailConfirmed = true, IsBootstrapOperator = true
+        };
+        var result = await userManager.CreateAsync(user, password);
+        if (result.Succeeded)
         {
-            SetupLock.Release();
+            _usersExist = true;
+            _logger.LogInformation("StyloBot Dashboard: first admin account created.");
+            context.Response.Redirect($"{basePath}/auth-ui");
         }
+        else
+        {
+            var errors = RedactEmailFromIdentityErrors(result.Errors.Select(e => e.Description), email);
+            context.Response.Redirect($"{basePath}/setup?error={Uri.EscapeDataString(errors)}");
+        }
+    }
+
+    internal static bool ValidIdentitySetupKey(string? expected, string? supplied)
+    {
+        if (expected is not { Length: >= 32 and <= 256 } || supplied is not { Length: >= 32 and <= 256 })
+            return false;
+        return CryptographicOperations.FixedTimeEquals(
+            SHA256.HashData(Encoding.UTF8.GetBytes(expected)), SHA256.HashData(Encoding.UTF8.GetBytes(supplied)));
     }
 
     /// <summary>
@@ -1461,9 +1483,18 @@ public class StyloBotDashboardMiddleware
             "<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n",
             "<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n",
             "<title>", title, "</title>\n",
-            "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/_content/Mostlylucid.BotDetection.UI/stylowall.svg\">\n",
+            "<link rel=\"icon\" type=\"image/svg+xml\" href=\"/_content/Mostlylucid.BotDetection.UI/img/stylowall.svg\">\n",
             "<link rel=\"stylesheet\" href=\"/_content/Mostlylucid.BotDetection.UI/vendor/css/tailwind.min.css\">\n",
             "<link rel=\"stylesheet\" href=\"/_content/Mostlylucid.BotDetection.UI/vendor/css/daisyui.min.css\">\n",
+            "<link rel=\"stylesheet\" href=\"/_content/Mostlylucid.BotDetection.UI/css/sb-components.css\">\n",
+            "<link rel=\"stylesheet\" href=\"/_content/Mostlylucid.BotDetection.UI/css/sb-chartlet.css\">\n",
+            "<link rel=\"stylesheet\" href=\"/_content/Mostlylucid.BotDetection.UI/vendor/css/jsvectormap.min.css\">\n",
+            "<script defer src=\"/_content/Mostlylucid.BotDetection.UI/vendor/js/apexcharts.min.js\"></script>\n",
+            "<script defer src=\"/_content/Mostlylucid.BotDetection.UI/vendor/js/jsvectormap.min.js\"></script>\n",
+            "<script defer src=\"/_content/Mostlylucid.BotDetection.UI/vendor/js/world-merc.js\"></script>\n",
+            "<script defer src=\"/_content/Mostlylucid.BotDetection.UI/js/vendor/chart.umd.min.js\"></script>\n",
+            "<script defer src=\"/_content/Mostlylucid.BotDetection.UI/js/sb-chartlet.js\"></script>\n",
+            "<script defer src=\"/_content/Mostlylucid.BotDetection.UI/vendor/js/alpine.min.js\"></script>\n",
             "<script nonce=\"", nonce, "\">",
             "(function(){try{var t=localStorage.getItem('sb-theme')||localStorage.getItem('theme');",
             "if(!t){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}",
@@ -1480,7 +1511,7 @@ public class StyloBotDashboardMiddleware
             "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"h-5 w-5\" fill=\"none\" viewBox=\"0 0 24 24\" stroke=\"currentColor\"><path stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"2\" d=\"M4 6h16M4 12h16M4 18h7\"/></svg>",
             "</label>\n",
             "<a href=\"", encodedBasePath, "\" class=\"flex items-center gap-2 text-lg no-underline\">",
-            "<img src=\"/_content/Mostlylucid.BotDetection.UI/stylowall.svg\" alt=\"\" class=\"h-6 w-6\">",
+            "<img src=\"/_content/Mostlylucid.BotDetection.UI/img/stylowall.svg\" alt=\"\" class=\"h-6 w-6\">",
             "<span class=\"font-semibold tracking-tight\">stylo<span class=\"text-base-content/40 font-light\">·</span>bot</span>",
             "</a>\n</div>\n",
             "<div class=\"navbar-end\">",
@@ -2419,6 +2450,12 @@ public class StyloBotDashboardMiddleware
 
         context.Response.ContentType = "application/json";
 
+        if (HttpMethods.IsPost(context.Request.Method) && !context.Request.HasJsonContentType())
+        {
+            context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+            return;
+        }
+
         // POST /api/approvals/by-token - approve via one-time token
         if (signatureOrAction.Equals("by-token", StringComparison.OrdinalIgnoreCase) && HttpMethods.IsPost(context.Request.Method))
         {
@@ -2460,6 +2497,38 @@ public class StyloBotDashboardMiddleware
         }
 
         context.Response.StatusCode = 405;
+    }
+
+    private static bool RequiresDashboardWriter(string path, string method)
+    {
+        if (!HttpMethods.IsPost(method) && !HttpMethods.IsDelete(method)) return false;
+        if (HttpMethods.IsPost(method) && path == "api/approvals/by-token") return false;
+
+        return path.StartsWith("api/approvals/", StringComparison.Ordinal) ||
+               path.StartsWith("api/labels/", StringComparison.Ordinal) ||
+               path == "api/endpoint-pins" || path.StartsWith("api/endpoint-pins/", StringComparison.Ordinal) ||
+               (path.StartsWith("api/identities/", StringComparison.Ordinal)
+                && (path.EndsWith("/reverify", StringComparison.Ordinal) || path.EndsWith("/run-ai", StringComparison.Ordinal)));
+    }
+
+    private static ApiKeyContext? ResolveDashboardApiKey(HttpContext context)
+    {
+        if (context.GetApiKeyContext() is { } cached) return cached;
+
+        // A viewer-only host can register the dashboard without the detection middleware.
+        var services = context.RequestServices;
+        var options = services.GetService<Microsoft.Extensions.Options.IOptions<BotDetectionOptions>>()?.Value;
+        var headerName = options?.ApiBypassHeaderName;
+        if (string.IsNullOrWhiteSpace(headerName)
+            || !context.Request.Headers.TryGetValue(headerName, out var header)
+            || header.Count != 1 || string.IsNullOrWhiteSpace(header[0])
+            || services.GetService<IApiKeyStore>() is not { } store)
+            return null;
+
+        var (result, _) = store.ValidateKeyWithReason(header[0]!, context.Request.Path.Value ?? "/");
+        if (result is not null)
+            context.Items[ApiKeyContextMiddleware.ContextItemKey] = result.Context;
+        return result?.Context;
     }
 
     private async Task HandleApproveByTokenAsync(HttpContext context, IFingerprintApprovalStore store)
@@ -2559,9 +2628,7 @@ public class StyloBotDashboardMiddleware
     }
 
     /// <summary>
-    ///     Resolve the labeler identity from request context. Falls back to "anonymous" when
-    ///     no auth is configured - operators running on a private dashboard with no OIDC
-    ///     still get useful single-operator corpora.
+    ///     Resolve the authenticated actor for dashboard audit records.
     /// </summary>
     private static string ResolveLabeler(HttpContext context)
     {
@@ -2569,17 +2636,12 @@ public class StyloBotDashboardMiddleware
         {
             var name = context.User.FindFirst("email")?.Value
                        ?? context.User.FindFirst("preferred_username")?.Value
-                       ?? context.User.Identity.Name;
+                       ?? context.User.Identity.Name
+                       ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier);
             if (!string.IsNullOrEmpty(name)) return name;
         }
-        // X-SB-Labeler header only honored when user is authenticated (prevents spoofing audit trail)
-        if (context.User?.Identity?.IsAuthenticated == true)
-        {
-            var hdr = context.Request.Headers["X-SB-Labeler"].FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(hdr)) return hdr.Trim();
-        }
 
-        return "anonymous";
+        return context.GetApiKeyContext() is { } apiKey ? $"api-key:{apiKey.KeyName}" : "anonymous";
     }
 
     private static bool TryParseLabelKind(string? raw, out SignatureLabelKind kind)
@@ -4512,16 +4574,25 @@ public class StyloBotDashboardMiddleware
             return;
         }
 
-        string text;
-        using (var reader = new StreamReader(context.Request.Body, Encoding.UTF8, leaveOpen: true))
+        const int limit = Mostlylucid.BotDetection.Policies.Predicate.PredicateParser.MaxInputLength;
+        if (context.Request.ContentLength > limit * 4 + 3)
         {
-            text = await reader.ReadToEndAsync(context.RequestAborted);
+            context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            return;
         }
 
+        using var reader = new StreamReader(context.Request.Body, Encoding.UTF8, leaveOpen: true);
+        var text = new char[limit + 1];
+        var length = await reader.ReadBlockAsync(text.AsMemory(), context.RequestAborted);
+        if (length > limit)
+        {
+            context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            return;
+        }
         Mostlylucid.BotDetection.Policies.Predicate.Predicate ast;
         try
         {
-            ast = Mostlylucid.BotDetection.Policies.Predicate.PredicateParser.Parse(text);
+            ast = Mostlylucid.BotDetection.Policies.Predicate.PredicateParser.Parse(new string(text, 0, length));
         }
         catch (Mostlylucid.BotDetection.Policies.Predicate.PredicateParseException ex)
         {
@@ -5427,6 +5498,12 @@ public class StyloBotDashboardMiddleware
     /// </summary>
     private async Task ServeIdentityReverifyAsync(HttpContext context, string relativePath)
     {
+        if (!HttpMethods.IsPost(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
         // Path shape: api/identities/{id}/reverify
         var fingerprintId = ExtractFingerprintId(relativePath, "/reverify");
         if (string.IsNullOrEmpty(fingerprintId))
@@ -5461,6 +5538,12 @@ public class StyloBotDashboardMiddleware
     /// </summary>
     private async Task ServeIdentityRunAiAsync(HttpContext context, string relativePath)
     {
+        if (!HttpMethods.IsPost(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            return;
+        }
+
         var fingerprintId = ExtractFingerprintId(relativePath, "/run-ai");
         if (string.IsNullOrEmpty(fingerprintId))
         {

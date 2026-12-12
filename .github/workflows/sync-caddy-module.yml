@@ -9,20 +9,22 @@ on:
 
 jobs:
   sync:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Push sdk/caddy to caddy-stylobot repo
-        uses: cpina/github-action-push-to-another-repository@main
+        uses: cpina/github-action-push-to-another-repository@55306faa4ed53b815ae49e564af8cfb359d32ae2
         env:
           SSH_DEPLOY_KEY: ${{ secrets.CADDY_STYLOBOT_DEPLOY_KEY }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         with:
           source-directory: sdk/caddy
           destination-github-username: scottgal
           destination-repository-name: caddy-stylobot
           target-branch: main
-          commit-message: "sync: ${{ github.event.head_commit.message }}"
+          commit-message: "Sync sdk/caddy from ORIGIN_COMMIT"

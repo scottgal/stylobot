@@ -1,3 +1,11 @@
+9.0.0 - Unreleased
+
+- Build with .NET 11. The ASP.NET Core libraries continue to support .NET 10.
+- Configure trusted proxy peers before upgrading proxied hosts. Legacy trust-all and automatic forwarding settings cause startup to fail.
+- Grant dashboard operator access explicitly. Dashboard writes and LLM node management require scoped API keys when called by automation.
+- Dashboard pages render on the server and offer manual and opt-in timed refresh.
+- Upgrade guide: https://github.com/scottgal/stylobot/blob/main/docs/security-hardening.md
+
 8.15.0 - 2026-10-17
 
 - Update MessagePack to 3.1.12 and update SignalR.Client to 10.0.13 and pin patched PKCS/OpenAPI reader dependencies.

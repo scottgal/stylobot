@@ -20,7 +20,8 @@ public static class LocalLlmTunnelServiceExtensions
             services.PostConfigure<LocalLlmTunnelOptions>(configure);
 
         services.TryAddSingleton<ILlmNodeRegistry, InMemoryLlmNodeRegistry>();
-        services.AddHttpClient("stylobot-llm-tunnel-client");
+        services.AddHttpClient("stylobot-llm-tunnel-client")
+            .ConfigurePrimaryHttpMessageHandler(LlmEndpointUrlValidator.CreateHttpHandler);
         services.TryAddSingleton<LocalLlmTunnelCrypto>();
         services.TryAddSingleton<ILlmProvider, LocalLlmTunnelClientProvider>();
         services.AddHostedService<LlmTunnelConfigImporter>();
