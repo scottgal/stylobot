@@ -168,15 +168,9 @@ public sealed class FingerprintMatchAtom : DetectorAtomBase
                 await RecordObservationIfLearningEnabledAsync(
                     context, sink, l1Candidate.FingerprintId, vector, ct).ConfigureAwait(false);
                 EmitPostObservationSignals(sink, sessionId, l1Candidate.ObservationCount + 1, l1Candidate.CentroidMaturity);
-                // "wrote once and never again" fix: this clean-L1 hot path previously returned
-                // without ever re-composing the display name, so a fingerprint named with a
-                // fallback ("Unknown ...", "No User-Agent") at allocation -- when its UA wasn't
-                // yet visible (the matcher at Priority 6 fires before UserAgentContributor at
-                // Priority 10, and a first request can legitimately carry no UA) -- stayed stuck
-                // forever, even once later requests carried a real UA. Re-compose to upgrade a
-                // stuck fallback to the real UA-derived name. Gated on the currently-displayed
-                // name being a fallback so an already-named fingerprint pays nothing here.
-                if (FingerprintNameComposer.IsFallback(FingerprintNameResolver.Resolve(l1Candidate)))
+                // The same fingerprint can acquire better UA or location evidence after allocation.
+                // Only the induced slot is eligible for this refinement.
+                if (string.IsNullOrEmpty(l1Candidate.GivenName) && string.IsNullOrEmpty(l1Candidate.LlmName))
                     EmitInducedNameSignal(context, sink, sessionId, vector, l1Candidate, drift: null);
                 await AbsorbIntoBrowserModeAsync(context, sink, sessionId, l1Candidate.FingerprintId, vector, ct).ConfigureAwait(false);
                 await BumpAmbiguityAsync(sink, sessionId, l1Candidate.FingerprintId, isAmbiguous: false, ct).ConfigureAwait(false);
@@ -669,12 +663,19 @@ public sealed class FingerprintMatchAtom : DetectorAtomBase
         float[] vector, Fingerprint matched, DriftResult? drift)
     {
         var previousDisplayed = FingerprintNameResolver.Resolve(matched);
+        if (!string.IsNullOrEmpty(matched.GivenName) || !string.IsNullOrEmpty(matched.LlmName))
+        {
+            sink.Raise($"{SignalKeys.IdentityDisplayName}:{previousDisplayed}", sessionId);
+            return;
+        }
+
         var signalsSnapshot = SnapshotSinkSignals(sink);
         var userAgent = context.Request.Headers.UserAgent.ToString();
         var freshName = FingerprintNameComposer.Compose(
-            signalsSnapshot,
-            userAgent: userAgent,
-            previousName: string.IsNullOrEmpty(previousDisplayed) ? null : previousDisplayed);
+            signalsSnapshot, userAgent: userAgent, previousName: matched.InducedName);
+
+        if (drift is null && !FingerprintNameComposer.IsMoreSpecific(matched.InducedName, freshName))
+            freshName = matched.InducedName ?? freshName;
 
         if (!string.IsNullOrEmpty(freshName))
             sink.Raise($"{SignalKeys.IdentityDisplayName}:{freshName}", sessionId);
@@ -713,6 +714,13 @@ public sealed class FingerprintMatchAtom : DetectorAtomBase
 
                 if (!string.Equals(displayName, matched.InducedName, StringComparison.Ordinal))
                 {
+                    if (drift is null)
+                    {
+                        var current = await _store.GetFingerprintAsync(newId, CancellationToken.None).ConfigureAwait(false);
+                        if (current is null || !string.IsNullOrEmpty(current.GivenName) || !string.IsNullOrEmpty(current.LlmName)
+                            || !FingerprintNameComposer.IsMoreSpecific(current.InducedName, displayName)) return;
+                    }
+
                     var snapshotJson = FingerprintNameComposer.SerialiseProjectionSnapshot(signalsSnapshot);
                     await _store.UpdateInducedNameAsync(
                         newId, displayName, DateTime.UtcNow, CancellationToken.None,

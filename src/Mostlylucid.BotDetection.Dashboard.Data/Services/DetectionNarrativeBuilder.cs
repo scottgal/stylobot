@@ -139,15 +139,17 @@ public static class DetectionNarrativeBuilder
     /// <summary>
     ///     Build a marketing-friendly narrative from a detection event.
     /// </summary>
-    public static string Build(DashboardDetectionEvent detection)
+    public static string Build(DashboardDetectionEvent detection) => Build(detection, displayName: null);
+
+    public static string Build(DashboardDetectionEvent detection, string? displayName)
     {
         if (detection.IsBot)
-            return BuildBotNarrative(detection);
+            return BuildBotNarrative(detection, displayName);
 
         return BuildHumanNarrative(detection);
     }
 
-    private static string BuildBotNarrative(DashboardDetectionEvent detection)
+    private static string BuildBotNarrative(DashboardDetectionEvent detection, string? displayName)
     {
         // Identify what kind of bot
         var threatPrefix = detection.ThreatBand switch
@@ -157,7 +159,7 @@ public static class DetectionNarrativeBuilder
             "Elevated" => "Elevated-threat ",
             _ => ""
         };
-        var botIdentity = threatPrefix + GetBotIdentity(detection);
+        var botIdentity = threatPrefix + (displayName ?? GetBotIdentity(detection));
 
         // Get the top evidence (friendly names from TopReasons)
         var evidence = GetTopEvidence(detection, maxItems: 3);

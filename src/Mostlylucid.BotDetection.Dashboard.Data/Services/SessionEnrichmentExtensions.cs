@@ -73,7 +73,8 @@ public static class SessionEnrichmentExtensions
         string? storedName,
         string? botType = null,
         string? countryCode = null,
-        string? userAgent = null)
+        string? userAgent = null,
+        double? botProbability = null)
     {
         var cached = cache?.GetResolvedName(signature);
 
@@ -108,7 +109,7 @@ public static class SessionEnrichmentExtensions
         // A fallback-shaped or null result is UNRESOLVED: project the row's class / country /
         // signature instead of rendering "Unclassified" or nothing. A real name passes through
         // untouched (ProvisionalNameProjection.Resolve returns it unchanged).
-        return ProvisionalNameProjection.Resolve(resolved, signature, botType, countryCode, userAgent);
+        return ProvisionalNameProjection.Resolve(resolved, signature, botType, countryCode, userAgent, botProbability);
     }
 
     /// <summary>

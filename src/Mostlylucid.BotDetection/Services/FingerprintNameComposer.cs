@@ -94,7 +94,8 @@ internal static class FingerprintNameComposer
         string? userAgent = null,
         string? previousName = null)
     {
-        var fresh = ComposeFresh(signals, userAgent, fingerprintId);
+        var fresh = DescribeVersionedClient(signals, userAgent)
+                    ?? ComposeFresh(signals, userAgent, fingerprintId);
 
         // Hysteresis: keep a previously-persisted REAL name (Priority 1-3) over either
         //   (a) a null fresh result, OR
@@ -132,6 +133,78 @@ internal static class FingerprintNameComposer
         string? signatureId = null,
         string? userAgent = null)
         => SynthesizeBehavioralIdentity(signals, signatureId, userAgent, treatAsBot: false);
+
+    private static readonly Lazy<WellKnownBotIndex> BundledBotIndex = new(() =>
+    {
+        var index = new WellKnownBotIndex();
+        index.Replace(WellKnownBotBaseline.Load());
+        return index;
+    });
+
+    internal static string? DescribeUserAgentClient(
+        IReadOnlyDictionary<string, object> signals, string? userAgent)
+    {
+        if (string.IsNullOrWhiteSpace(userAgent)) return null;
+
+        if (DescribeVersionedClient(signals, userAgent) is { } versionedClient)
+            return versionedClient;
+
+        var hasKnownClaim = ExtractClaimedBotName(signals, userAgent) is not null;
+        var hasParsedClient = Helpers.UapCoreUserAgentParser.Default.Parse(userAgent) is { Family: not "Other" };
+        if (!hasKnownClaim && !hasParsedClient) return null;
+
+        var name = ComposeFresh(signals, userAgent);
+        return IsFallback(name) ? null : name;
+    }
+
+    private static string? DescribeVersionedClient(
+        IReadOnlyDictionary<string, object> signals, string? userAgent)
+    {
+        var rawUserAgent = GetString(signals, SignalKeys.UserAgent) ?? userAgent;
+        var product = TryDescribeVersionedProduct(rawUserAgent);
+        if (product is null) return null;
+        if (WellKnownBotIndex.Default.TryMatch(rawUserAgent) is null
+            && BundledBotIndex.Value.TryMatch(rawUserAgent) is null) return null;
+
+        var country = GetString(signals, SignalKeys.GeoCountryCode);
+        if (country is { Length: 2 } && country.All(char.IsAsciiLetter))
+            product += $" · {country.ToUpperInvariant()}";
+        return IsSpoofedClaim(signals) ? product + SpoofedMarker : product;
+    }
+
+    internal static bool IsMoreSpecific(string? previousName, string? candidate)
+    {
+        if (IsFallback(candidate)) return false;
+        if (IsFallback(previousName)) return true;
+
+        var previous = previousName!.Split([' ', '-', '·', '(', ')'], StringSplitOptions.RemoveEmptyEntries);
+        var next = candidate!.Split([' ', '-', '·', '(', ')'], StringSplitOptions.RemoveEmptyEntries);
+        return next.Length > previous.Length
+            && string.Equals(next[0], previous[0], StringComparison.OrdinalIgnoreCase)
+            && previous.All(word => next.Contains(word, StringComparer.OrdinalIgnoreCase));
+    }
+
+    // A single versioned product identifies a scripted client even when the
+    // browser parser has no family for it. Parse just the product and version.
+    private static string? TryDescribeVersionedProduct(string? userAgent)
+    {
+        if (string.IsNullOrWhiteSpace(userAgent)) return null;
+        var value = userAgent.AsSpan().Trim();
+        var separator = value.IndexOf('/');
+        if (separator <= 0 || separator > 32 || !char.IsAsciiLetter(value[0])) return null;
+
+        var product = value[..separator];
+        foreach (var character in product)
+            if (!char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_' and not '.')
+                return null;
+
+        var version = value[(separator + 1)..];
+        if (version.IsEmpty || version.Length > 20 || !char.IsAsciiDigit(version[0])) return null;
+        foreach (var character in version)
+            if (!char.IsAsciiDigit(character) && character != '.') return null;
+
+        return $"{product.ToString().Replace('-', ' ')} {version.ToString()}";
+    }
 
     private static string? ComposeFresh(
         IReadOnlyDictionary<string, object> signals,

@@ -129,6 +129,33 @@ public sealed class ProvisionalNameRenderedOnVisitorsPageTests
     }
 
     [Fact]
+    public async Task A_versioned_monitor_uses_the_same_name_in_the_list_and_detail()
+    {
+        const string signature = "4GsyC2ayrZB7u2VqdGjGbg";
+        const string userAgent = "Uptime-Kuma/1.23.17";
+        const string expected = "Uptime Kuma 1.23.17 · GB";
+        var row = new DashboardTopBotEntry
+        {
+            PrimarySignature = signature,
+            HitCount = 9,
+            BotName = "Client 4GsyC2ay · GB",
+            BotType = "Unknown",
+            CountryCode = "GB",
+            UserAgent = userAgent,
+            BotProbability = 1,
+            LastSeen = DateTime.UtcNow
+        };
+
+        var html = System.Net.WebUtility.HtmlDecode(await RenderVisitorsPageAsync(row));
+        var detailName = new Dictionary<string, string?>().ResolveBotName(
+            null, signature, "Client IPv4", row.BotType, row.CountryCode, userAgent, row.BotProbability);
+
+        Assert.Equal(expected, detailName);
+        Assert.Contains(expected, html);
+        Assert.DoesNotContain(row.BotName, html);
+    }
+
+    [Fact]
     public async Task A_resolved_name_in_a_slot_wins_over_the_projection()
     {
         // THE REPLACEMENT PROPERTY, at the display tier: a real resolved name is not

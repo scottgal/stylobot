@@ -11,6 +11,22 @@ namespace Mostlylucid.BotDetection.Test.Services;
 public class FingerprintNameComposerTests
 {
     [Fact]
+    public void Known_client_names_can_gain_details_without_losing_them_on_a_weaker_observation()
+    {
+        var empty = new Dictionary<string, object>();
+        var location = new Dictionary<string, object> { [SignalKeys.GeoCountryCode] = "GB" };
+        var initial = FingerprintNameComposer.Compose(empty, userAgent: "Uptime-Kuma/1.23.17");
+        var refined = FingerprintNameComposer.Compose(location, userAgent: "Uptime-Kuma/1.23.17",
+            previousName: initial);
+
+        Assert.Equal("Uptime Kuma 1.23.17", initial);
+        Assert.Equal("Uptime Kuma 1.23.17 · GB", refined);
+        Assert.True(FingerprintNameComposer.IsMoreSpecific(initial, refined));
+        Assert.False(FingerprintNameComposer.IsMoreSpecific(refined, initial));
+        Assert.False(FingerprintNameComposer.IsMoreSpecific(refined, "Client IPv4"));
+    }
+
+    [Fact]
     public void Compose_Priority1_KnownBotName()
     {
         var name = FingerprintNameComposer.Compose(new Dictionary<string, object>

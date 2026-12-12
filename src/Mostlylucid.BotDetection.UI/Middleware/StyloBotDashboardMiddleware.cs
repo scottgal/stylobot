@@ -6774,6 +6774,8 @@ public class StyloBotDashboardMiddleware
         {
             foreach (var kv in latest.ImportantSignals)
             {
+                if (kv.Key == SignalKeys.IdentityDisplayName) continue;
+
                 var dotIndex = kv.Key.IndexOf('.');
                 var category = dotIndex > 0 ? kv.Key[..dotIndex] : "general";
                 var key = dotIndex > 0 ? kv.Key[(dotIndex + 1)..] : kv.Key;
@@ -6834,7 +6836,8 @@ public class StyloBotDashboardMiddleware
         var detailSigLookup = await _eventStore.LoadSignatureLookupAsync();
         var canonicalDetailName = detailSigLookup.ResolveBotName(
             _signatureCache, decodedSignature, latest.BotName,
-            botType: latest.BotType, countryCode: latest.CountryCode, userAgent: latest.UserAgentRaw);
+            botType: latest.BotType, countryCode: latest.CountryCode, userAgent: userAgent,
+            botProbability: latest.BotProbability);
 
         // Resolve fingerprint id for the heading pencil/operator-edit affordance
         // (ED4 §7). The commercial editor endpoint addresses fingerprints, not
@@ -6901,7 +6904,9 @@ public class StyloBotDashboardMiddleware
             ProcessingTimeMs = latest.ProcessingTimeMs,
             TopReasons = latest.TopReasons?.ToList() ?? [],
             LastSeen = headlineScoreUpdatedAt ?? latest.Timestamp,
-            Narrative = latest.Narrative,
+            Narrative = string.IsNullOrEmpty(latest.Narrative)
+                ? null
+                : DetectionNarrativeBuilder.Build(latest, canonicalDetailName),
             Description = latest.Description,
             IsBot = headlineProb >= 0.5,
             ThreatScore = latest.ThreatScore,

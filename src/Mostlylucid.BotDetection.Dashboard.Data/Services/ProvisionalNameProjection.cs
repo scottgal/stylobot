@@ -35,7 +35,8 @@ public static class ProvisionalNameProjection
         string? signature,
         string? botType,
         string? countryCode,
-        string? userAgent)
+        string? userAgent,
+        double? botProbability = null)
     {
         if (!FingerprintNameComposer.IsFallback(storedName)) return storedName!;
 
@@ -44,6 +45,19 @@ public static class ProvisionalNameProjection
             signals[SignalKeys.UserAgentBotType] = botType;
         if (!string.IsNullOrEmpty(countryCode))
             signals[SignalKeys.GeoCountryCode] = countryCode;
+
+        if (botProbability is { } probability)
+            signals[SignalKeys.IdentityCachedBotProbability] = probability;
+
+        if (FingerprintNameComposer.DescribeUserAgentClient(signals, userAgent) is { } clientName)
+        {
+            var country = countryCode is { Length: 2 } && countryCode.All(char.IsAsciiLetter)
+                ? countryCode.ToUpperInvariant()
+                : null;
+            return country is null || clientName.Contains(" · ", StringComparison.Ordinal)
+                ? clientName
+                : $"{clientName} · {country}";
+        }
 
         return FingerprintNameComposer.ComposeProvisional(signals, signature, userAgent);
     }

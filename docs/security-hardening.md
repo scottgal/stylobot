@@ -30,6 +30,10 @@ Set `AllowLlmNodeManagement=true` on a dedicated API key and scope it to `/api/v
 
 The tunnel client and health probe disable redirects and validate the IP addresses resolved at connection time. Explicitly configured LAN and loopback nodes are supported.
 
+## Dashboard visitor names
+
+Visitor lists and signature details use the same display-name resolver. A recognised user-agent client comes first, followed by observed details such as its version and country. A new observation can make an induced name more specific without replacing an operator name or discarding details already learned. The detection evidence page retains the raw user agent separately.
+
 ## Public GitHub repository
 
 The repository remains public with GitHub Actions disabled. The default branch requires a pull request, resolved review conversations, and a passing `reviewed-ci` status from the StyloBot Reviewed CI GitHub App. Force pushes and deletion are blocked for the default branch. Published tags cannot be moved or deleted.
