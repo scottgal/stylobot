@@ -157,7 +157,7 @@ internal static class FingerprintNameComposer
         return IsFallback(name) ? null : name;
     }
 
-    private static string? DescribeVersionedClient(
+    internal static string? DescribeVersionedClient(
         IReadOnlyDictionary<string, object> signals, string? userAgent)
     {
         var rawUserAgent = GetString(signals, SignalKeys.UserAgent) ?? userAgent;

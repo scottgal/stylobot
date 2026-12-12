@@ -136,9 +136,10 @@ public sealed class ProvisionalNameRenderedOnVisitorsPageTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_versioned_monitor_uses_the_same_name_in_the_list_and_detail(bool warming)
+    [InlineData(false, "Client 4GsyC2ay · GB")]
+    [InlineData(true, "Client 4GsyC2ay · GB")]
+    [InlineData(false, "Uptime-Kuma")]
+    public async Task A_versioned_monitor_uses_the_same_name_in_the_list_and_detail(bool warming, string oldName)
     {
         const string signature = "4GsyC2ayrZB7u2VqdGjGbg";
         const string userAgent = "Uptime-Kuma/1.23.17";
@@ -147,7 +148,7 @@ public sealed class ProvisionalNameRenderedOnVisitorsPageTests
         {
             PrimarySignature = signature,
             HitCount = 9,
-            BotName = "Client 4GsyC2ay · GB",
+            BotName = oldName,
             BotType = "Unknown",
             CountryCode = "GB",
             UserAgent = userAgent,

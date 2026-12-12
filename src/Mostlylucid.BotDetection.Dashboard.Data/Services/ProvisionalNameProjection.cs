@@ -25,8 +25,9 @@ namespace Mostlylucid.BotDetection.UI.Services;
 public static class ProvisionalNameProjection
 {
     /// <summary>
-    ///     Resolve the name a row should display. Returns <paramref name="storedName"/> when it is
-    ///     a real name; otherwise composes the provisional projection from the row's class
+    ///     Resolve the name from stored identity and observed client evidence.
+    ///     Refine known product names when the request supplies a version.
+    ///     Compose the provisional projection from the row's class
     ///     (<paramref name="botType"/>), qualifier (<paramref name="countryCode"/>) and
     ///     fingerprint discriminator (<paramref name="signature"/>). Total: never null/empty.
     /// </summary>
@@ -38,8 +39,6 @@ public static class ProvisionalNameProjection
         string? userAgent,
         double? botProbability = null)
     {
-        if (!FingerprintNameComposer.IsFallback(storedName)) return storedName!;
-
         var signals = new Dictionary<string, object>(StringComparer.Ordinal);
         if (!string.IsNullOrEmpty(botType))
             signals[SignalKeys.UserAgentBotType] = botType;
@@ -48,6 +47,12 @@ public static class ProvisionalNameProjection
 
         if (botProbability is { } probability)
             signals[SignalKeys.IdentityCachedBotProbability] = probability;
+
+        if (!FingerprintNameComposer.IsFallback(storedName))
+        {
+            var versioned = FingerprintNameComposer.DescribeVersionedClient(signals, userAgent);
+            return FingerprintNameComposer.IsMoreSpecific(storedName, versioned) ? versioned! : storedName!;
+        }
 
         if (FingerprintNameComposer.DescribeUserAgentClient(signals, userAgent) is { } clientName)
         {
