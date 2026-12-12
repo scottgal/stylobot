@@ -1,3 +1,5 @@
+using Mostlylucid.BotDetection.Services;
+
 namespace Mostlylucid.BotDetection.UI.Services;
 
 /// <summary>
@@ -44,27 +46,9 @@ public static class SessionEnrichmentExtensions
     ///     signature-detail page, and the "Your Detection" card all see the same
     ///     name on the same render.
     ///
-    ///     Order:
-    ///     <list type="number">
-    ///         <item>Cache hit with a non-fallback name -> wins outright. The
-    ///             matcher's recompose path keeps this fresh; a stored / lookup
-    ///             value that hasn't caught up yet must NOT override.</item>
-    ///         <item>Stored name (last persisted detection's <c>bot_name</c>) when
-    ///             it's a real Priority-1/2 catalog name -- this is what carries
-    ///             the row through a cold dashboard render before the cache has
-    ///             been seeded for that signature.</item>
-    ///         <item>Cache hit even if fallback-shaped -- a fresh "Unknown" from
-    ///             the cache beats a missing lookup.</item>
-    ///         <item>The persisted <c>dashboard_signatures</c> lookup as last
-    ///             resort.</item>
-    ///     </list>
-    ///
-    ///     Crucially the stored value NEVER wins over a fresh non-fallback cache
-    ///     hit. That was the pre-2026-06-24 priority and it created the
-    ///     list-vs-detail divergence the user called out ("list shows X, click
-    ///     through to detail shows Y") because the detail page was raw-reading
-    ///     the stale <c>latest.bot_name</c> from the detection row while the list
-    ///     went through the cache.
+    ///     Prefer the current name in the write-through cache or persisted signature.
+    ///     Historical request names and raw request evidence cover signatures with
+    ///     no resolved name yet.
     /// </summary>
     public static string? ResolveBotName(
         this Dictionary<string, string?> signatureLookup,
@@ -77,38 +61,14 @@ public static class SessionEnrichmentExtensions
         double? botProbability = null)
     {
         var cached = cache?.GetResolvedName(signature);
-
-        // The documented precedence chain, unchanged: a REAL name in any tier wins outright.
-        // Only when the chain bottoms out in a fallback-shaped value or null does the display
-        // tier project the row's own knowledge instead (2026-09-09 ruling) -- so this is a
-        // disposition applied to the chain's RESULT, never a re-ordering of the chain itself.
-        string? resolved;
-
-        // Cache wins over stored as long as the cache value isn't a fallback
-        // ("Unknown ..." / "analysing" / UA-prefix). A fresh real name from the
-        // matcher recompose beats a stale stored name on the detection row.
-        if (!string.IsNullOrEmpty(cached)
-            && !Mostlylucid.BotDetection.Services.FingerprintNameComposer.IsFallback(cached))
-            resolved = cached;
-        // Stored name is the cold-render fallback (dashboard renders before the
-        // cache is seeded for this signature). Still only when it's a real name --
-        // a previously-persisted fallback ("Chrome Desktop" before the verdict-
-        // honest rewrite, "Unknown 0..." pre-cleanup) must yield to the cache.
-        else if (!string.IsNullOrEmpty(storedName)
-            && !Mostlylucid.BotDetection.Services.FingerprintNameComposer.IsFallback(storedName))
-            resolved = storedName;
-        // Cache wins for fallbacks too -- fresh "Unknown" beats nothing.
-        else if (!string.IsNullOrEmpty(cached)) resolved = cached;
-        // Final resort: the persistent signatures-lookup dict (loaded from
-        // dashboard_signatures.bot_name via LoadSignatureLookupAsync). Then null.
-        else if (signatureLookup.TryGetValue(signature, out var name) && !string.IsNullOrEmpty(name))
-            resolved = name;
-        else
-            resolved = !string.IsNullOrEmpty(storedName) ? storedName : null;
-
-        // A fallback-shaped or null result is UNRESOLVED: project the row's class / country /
-        // signature instead of rendering "Unclassified" or nothing. A real name passes through
-        // untouched (ProvisionalNameProjection.Resolve returns it unchanged).
+        signatureLookup.TryGetValue(signature, out var canonicalName);
+        // The write-through cache and the signature record hold the current name.
+        // The per-request row is the fallback for historical signatures with no record.
+        var resolved = !FingerprintNameComposer.IsFallback(cached)
+            ? cached
+            : !FingerprintNameComposer.IsFallback(canonicalName)
+                ? canonicalName
+                : storedName;
         return ProvisionalNameProjection.Resolve(resolved, signature, botType, countryCode, userAgent, botProbability);
     }
 

@@ -717,9 +717,11 @@ internal static class FingerprintNameComposer
         // a role · identity pair, or of a real catalog name, is unaffected: both are
         // longer than 2 chars and don't match the AS-number shape).
         if (IsBareCountryCode(baseName) || IsBareAsnNumber(baseName)) return true;
-        // Raw-UA-prefix detection. Every UA token carries a "/" between the product
-        // name and version; the structured Priority 1-3 outputs never do.
-        return composedName.Contains('/');
+        // Raw product/version labels begin with an unspaced slash token.
+        // A descriptive label can contain separators or a network qualifier.
+        var slash = baseName.IndexOf('/');
+        var space = baseName.IndexOf(' ');
+        return slash > 0 && (space < 0 || slash < space);
     }
 
     /// <summary>True for a lone two-letter uppercase ISO country code ("IT", "DE", "US").</summary>

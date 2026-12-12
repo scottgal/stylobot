@@ -37,7 +37,10 @@ public sealed class ProvisionalNameRenderedOnVisitorsPageTests
 {
     private const string LiveSignature = "6TyG2z5IQguu37X-O3c2xw";
 
-    private static async Task<string> RenderVisitorsPageAsync(params DashboardTopBotEntry[] rows)
+    private static Task<string> RenderVisitorsPageAsync(params DashboardTopBotEntry[] rows) =>
+        RenderVisitorsPageAsync(warming: false, rows);
+
+    private static async Task<string> RenderVisitorsPageAsync(bool warming, params DashboardTopBotEntry[] rows)
     {
         var totalHits = rows.Sum(r => r.HitCount);
         var services = new ServiceCollection();
@@ -52,13 +55,17 @@ public sealed class ProvisionalNameRenderedOnVisitorsPageTests
             Options.Create(new StyloBotDashboardOptions { BasePath = "/dashboard" }));
         services.AddSingleton<IOptions<DashboardMaterializerOptions>>(
             Options.Create(new DashboardMaterializerOptions()));
-        services.AddSingleton(new Mock<IDashboardEventStore>().Object);
+        var store = new Mock<IDashboardEventStore>();
+        store.Setup(s => s.GetTopBotsAsync(It.IsAny<int>(), It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyList<string>?>()))
+            .ReturnsAsync(rows.ToList());
+        services.AddSingleton(store.Object);
         services.AddSingleton<IFingerprintNameActionSlot, EmptyFingerprintNameActionSlot>();
 
         await using var provider = services.BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = provider };
         context.Request.Path = "/dashboard/visitors";
-        context.Items["sb.dashboard.pageresult"] = new DashboardPageResult(
+        context.Items["sb.dashboard.pageresult"] = warming ? DashboardPageResult.Warming : new DashboardPageResult(
             new DashboardDatasetBundle(
                 Summary: new DashboardSummary
                 {
@@ -128,8 +135,10 @@ public sealed class ProvisionalNameRenderedOnVisitorsPageTests
         Assert.DoesNotContain("Unclassified", text);
     }
 
-    [Fact]
-    public async Task A_versioned_monitor_uses_the_same_name_in_the_list_and_detail()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_versioned_monitor_uses_the_same_name_in_the_list_and_detail(bool warming)
     {
         const string signature = "4GsyC2ayrZB7u2VqdGjGbg";
         const string userAgent = "Uptime-Kuma/1.23.17";
@@ -146,7 +155,7 @@ public sealed class ProvisionalNameRenderedOnVisitorsPageTests
             LastSeen = DateTime.UtcNow
         };
 
-        var html = System.Net.WebUtility.HtmlDecode(await RenderVisitorsPageAsync(row));
+        var html = System.Net.WebUtility.HtmlDecode(await RenderVisitorsPageAsync(warming, row));
         var detailName = new Dictionary<string, string?>().ResolveBotName(
             null, signature, "Client IPv4", row.BotType, row.CountryCode, userAgent, row.BotProbability);
 

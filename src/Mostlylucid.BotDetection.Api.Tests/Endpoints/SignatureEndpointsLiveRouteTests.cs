@@ -96,6 +96,24 @@ public sealed class SignatureEndpointsLiveRouteTests
         Assert.Equal("sig-abc123", store.LastTimeseriesSignatureId);
     }
 
+    [Theory]
+    [InlineData("timeseries")]
+    [InlineData("endpoints")]
+    [InlineData("topbots")]
+    [InlineData("countries")]
+    public async Task Dashboard_routes_forward_domain_and_audience_filters(string route)
+    {
+        var (app, client, store) = await BuildHostAsync();
+        await using var _ = app;
+
+        using var response = await client.GetAsync(
+            $"/api/v1/{route}?domain=one.example&domain=two.example&audience=humans");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(new[] { "one.example", "two.example" }, store.DashboardDomains);
+        Assert.Equal("humans", store.DashboardAudience);
+    }
+
     /// <summary>
     ///     Spy <see cref="IDashboardEventStore"/>: only overrides the 2 methods under test,
     ///     all other members fall through to the interface's default implementations
@@ -103,6 +121,16 @@ public sealed class SignatureEndpointsLiveRouteTests
     /// </summary>
     private sealed class SpyStore : IDashboardEventStore
     {
+        public IReadOnlyList<string>? DashboardDomains { get; private set; }
+        public string? DashboardAudience { get; private set; }
+
+        private Task<List<T>> RecordDashboardFilters<T>(string? audience, IReadOnlyList<string>? domains)
+        {
+            DashboardAudience = audience;
+            DashboardDomains = domains;
+            return Task.FromResult(new List<T>());
+        }
+
         public int TryGetSignatureCallCount;
         public int GetSignatureTimeSeriesCallCount;
         public string? LastRequestedSignatureId;
@@ -139,11 +167,11 @@ public sealed class SignatureEndpointsLiveRouteTests
         public Task<List<DashboardDetectionEvent>> GetDetectionsAsync(DashboardFilter? filter = null, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<List<DashboardSignatureEvent>> GetSignaturesAsync(int limit = 100, int offset = 0, bool? isBot = null) => throw new NotImplementedException();
         public Task<DashboardSummary> GetSummaryAsync(DateTime? startTime = null, DateTime? endTime = null, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => throw new NotImplementedException();
-        public Task<List<DashboardTimeSeriesPoint>> GetTimeSeriesAsync(DateTime startTime, DateTime endTime, TimeSpan bucketSize, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => throw new NotImplementedException();
-        public Task<List<DashboardTopBotEntry>> GetTopBotsAsync(int count = 10, DateTime? startTime = null, DateTime? endTime = null, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => throw new NotImplementedException();
-        public Task<List<DashboardCountryStats>> GetCountryStatsAsync(int count = 20, DateTime? startTime = null, DateTime? endTime = null, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => throw new NotImplementedException();
+        public Task<List<DashboardTimeSeriesPoint>> GetTimeSeriesAsync(DateTime startTime, DateTime endTime, TimeSpan bucketSize, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => RecordDashboardFilters<DashboardTimeSeriesPoint>(audienceFilter, domains);
+        public Task<List<DashboardTopBotEntry>> GetTopBotsAsync(int count = 10, DateTime? startTime = null, DateTime? endTime = null, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => RecordDashboardFilters<DashboardTopBotEntry>(audienceFilter, domains);
+        public Task<List<DashboardCountryStats>> GetCountryStatsAsync(int count = 20, DateTime? startTime = null, DateTime? endTime = null, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => RecordDashboardFilters<DashboardCountryStats>(audienceFilter, domains);
         public Task<DashboardCountryDetail?> GetCountryDetailAsync(string countryCode, DateTime? startTime = null, DateTime? endTime = null) => throw new NotImplementedException();
-        public Task<List<DashboardEndpointStats>> GetEndpointStatsAsync(int count = 50, DateTime? startTime = null, DateTime? endTime = null, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => throw new NotImplementedException();
+        public Task<List<DashboardEndpointStats>> GetEndpointStatsAsync(int count = 50, DateTime? startTime = null, DateTime? endTime = null, string? audienceFilter = null, IReadOnlyList<string>? domains = null) => RecordDashboardFilters<DashboardEndpointStats>(audienceFilter, domains);
         public Task<List<SignatureEndpointStats>> GetEndpointStatsForSignatureAsync(string signature, int topN = 25, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<DashboardEndpointDetail?> GetEndpointDetailAsync(string method, string path, DateTime? startTime = null, DateTime? endTime = null) => throw new NotImplementedException();
         public Task<List<ThreatEntry>> GetThreatsAsync(int count = 20, DateTime? startTime = null, DateTime? endTime = null, IReadOnlyList<string>? domains = null) => throw new NotImplementedException();

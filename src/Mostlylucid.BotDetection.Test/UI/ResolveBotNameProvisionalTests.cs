@@ -8,8 +8,7 @@ namespace Mostlylucid.BotDetection.Test.UI;
 ///     The FOURTH name-consumption site: <see cref="SessionEnrichmentExtensions.ResolveBotName"/>
 ///     (sessions list, composed row raw fetchers, batch middleware, signature detail).
 ///     <para>
-///         The documented precedence chain MUST survive: cache non-fallback &gt; stored
-///         non-fallback &gt; cached-even-if-fallback &gt; persisted lookup dict. The projection may
+///         The documented precedence chain MUST survive: current cache &gt; canonical signature record &gt; historical detection name. The projection may
 ///         fire ONLY where that chain would otherwise hand back a fallback-shaped value or null —
 ///         so a real name in any tier still wins, and "Unclassified"/"Unknown"/a UA prefix is
 ///         treated as unresolved rather than rendered.
@@ -21,6 +20,18 @@ public sealed class ResolveBotNameProvisionalTests
 
     private static Dictionary<string, string?> Lookup(params (string Key, string? Value)[] pairs)
         => pairs.ToDictionary(p => p.Key, p => p.Value);
+
+    [Fact]
+    public void A_resolved_signature_name_wins_over_older_request_labels()
+    {
+        var cache = new SignatureAggregateCache(new StyloBotDashboardOptions());
+        cache.ApplyResolvedNames(new Dictionary<string, string?> { [LiveSignature] = "Client IPv4" });
+
+        var resolved = Lookup((LiveSignature, "Uptime Kuma 1.23.17 · GB")).ResolveBotName(
+            cache, LiveSignature, storedName: "Legacy Monitor");
+
+        Assert.Equal("Uptime Kuma 1.23.17 · GB", resolved);
+    }
 
     [Fact]
     public void A_real_cache_name_still_beats_the_stored_name_and_the_projection()

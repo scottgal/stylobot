@@ -37,9 +37,9 @@ public class SbVisitorListViewComponent(
         // SSR pass and the HTMX partial swap render the same rows.
         var pageResult = HttpContext.Items["sb.dashboard.pageresult"] as DashboardPageResult;
 
-        // A genuine cold miss -- render the warming placeholder instead of falling through
-        // to a live store call. See SbTopBotsViewComponent for the same guard's rationale.
-        if (pageResult is { IsWarming: true })
+        // SignalR clients can receive a warming fragment. Static pages read the
+        // source on first render when the background bundle has not landed.
+        if (options.Value.EnablePushUpdates && pageResult is { IsWarming: true })
         {
             return View(new VisitorListModel
             {

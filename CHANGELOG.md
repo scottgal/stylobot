@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Dashboard pages render data, tables and the selected window on the server. They support manual refresh and a one-minute browser timer that starts when enabled by the visitor. Embedded consumers can still opt into the existing live updates tag helper.
 
+- Visitor lists and signature details use the same current client name. Parsed User-Agent products, versions and observed qualifiers replace provisional labels as evidence improves.
+- Dashboard reads pass the selected domains and audience to the store and bypass unfiltered cached results when a scope is present.
+
 ### Security
 
 - Add origin checks for dashboard writes and restrict imported LLM nodes to a configured host allowlist.
