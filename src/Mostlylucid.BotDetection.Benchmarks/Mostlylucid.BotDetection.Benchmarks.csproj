@@ -16,7 +16,7 @@
              StyloFlow.Core / Ephemeral.Atoms.Taxonomy; pin it explicitly (matching that
              transitive floor) so the loose scenario model (object-valued signal dict) has a
              stable deserialiser. Dev-only, not AOT. -->
-        <PackageReference Include="YamlDotNet" Version="18.1.0"/>
+        <PackageReference Include="YamlDotNet" Version="18.1.2"/>
     </ItemGroup>
 
     <ItemGroup>
